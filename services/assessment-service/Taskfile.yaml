@@ -1,6 +1,7 @@
 version: "3"
 
 vars:
+  SPRING_PROFILES_ACTIVE: '{{.SPRING_PROFILES_ACTIVE | default "dev"}}'
   DATABASE_URL: '{{.DATABASE_URL | default "jdbc:postgresql://localhost:5432/stackup"}}'
   DATABASE_USERNAME: '{{.DATABASE_USERNAME | default "postgres"}}'
   DATABASE_PASSWORD: '{{.DATABASE_PASSWORD | default "postgres"}}'
@@ -12,6 +13,7 @@ vars:
   CORS_ALLOWED_ORIGIN: '{{.CORS_ALLOWED_ORIGIN | default "http://localhost:5173"}}'
 
 env:
+  SPRING_PROFILES_ACTIVE: "{{.SPRING_PROFILES_ACTIVE}}"
   DATABASE_URL: "{{.DATABASE_URL}}"
   DATABASE_USERNAME: "{{.DATABASE_USERNAME}}"
   DATABASE_PASSWORD: "{{.DATABASE_PASSWORD}}"

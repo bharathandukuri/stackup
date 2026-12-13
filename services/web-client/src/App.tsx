@@ -1,14 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import { Button } from "./components/ui/button";
-import apiClient from "./api/api-client";
+import { useQuery } from "@tanstack/react-query"
+import { Button } from "./components/ui/button"
+import apiClient from "./api/api-client"
 
 type HealthStatus = {
-  status: string;
+  status: string
   components?: {
-    db?: { status: string };
-    redis?: { status: string };
-  };
-};
+    db?: { status: string }
+    redis?: { status: string }
+  }
+}
 
 export function App() {
   const {
@@ -20,11 +20,11 @@ export function App() {
   } = useQuery({
     queryKey: ["assessment-service-health"],
     queryFn: async () => {
-      const response = await apiClient.get<HealthStatus>("/actuator/health");
-      return response.data;
+      const response = await apiClient.get<HealthStatus>("/health")
+      return response.data
     },
     retry: 1,
-  });
+  })
 
   return (
     <div className="space-y-4 p-6">
@@ -35,14 +35,18 @@ export function App() {
         {isLoading ? "Checking..." : isError ? "DOWN" : health?.status}
       </p>
 
-      <p>PostgreSQL: {health?.components?.db?.status ?? "Unknown"}</p>
-      <p>Redis: {health?.components?.redis?.status ?? "Unknown"}</p>
+      {health?.components && (
+        <>
+          <p>PostgreSQL: {health.components.db?.status ?? "Unknown"}</p>
+          <p>Redis: {health.components.redis?.status ?? "Unknown"}</p>
+        </>
+      )}
 
       <Button onClick={() => refetch()} disabled={isFetching}>
         {isFetching ? "Checking..." : "Refresh"}
       </Button>
     </div>
-  );
+  )
 }
 
-export default App;
+export default App
