@@ -1,0 +1,122 @@
+{
+  "lockfile_version": "1",
+  "packages": {
+    "github:NixOS/nixpkgs/nixpkgs-unstable": {
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c?lastModified=1797024251&narHash=sha256-9VCZAHS3oQT7vzDKhjNkBHUmtvBx%2F83xRaDsR0%2BqYyc%3D"
+    },
+    "go-task@3.53.1": {
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#go-task",
+      "source": "devbox-search",
+      "version": "3.53.1",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/5wgsvlm3w8pdajfky0xip7mhkn942mdw-go-task-3.53.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/5wgsvlm3w8pdajfky0xip7mhkn942mdw-go-task-3.53.1"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/2v838p1xfc1nsjbhlhcs2w5a4f7xw4m2-go-task-3.53.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/2v838p1xfc1nsjbhlhcs2w5a4f7xw4m2-go-task-3.53.1"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/aq4cy2vvfdcf0svkfsvi7q979xrpysh6-go-task-3.53.1",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/aq4cy2vvfdcf0svkfsvi7q979xrpysh6-go-task-3.53.1"
+        }
+      }
+    },
+    "nodejs@26.14.0": {
+      "last_modified": "2026-12-11T21:24:11Z",
+      "plugin_version": "0.0.6",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#nodejs_26",
+      "source": "devbox-search",
+      "version": "26.14.0",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/y5mahjvpklq6f4xz0rwp473mc7jdsvvk-nodejs-26.14.0",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/y5mahjvpklq6f4xz0rwp473mc7jdsvvk-nodejs-26.14.0"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/iy6cr69szc72p5v4xh211h3ix40zmib9-nodejs-26.14.0",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/iy6cr69szc72p5v4xh211h3ix40zmib9-nodejs-26.14.0"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/033czn1118y9p607y3fhvpmzyp0w0rm4-nodejs-26.14.0",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/033czn1118y9p607y3fhvpmzyp0w0rm4-nodejs-26.14.0"
+        }
+      }
+    },
+    "openjdk25@25.0.5.1+2": {
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#openjdk25",
+      "source": "devbox-search",
+      "version": "25.0.5.1+2",
+      "systems": {
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/hxp206n1cyxnkl5vmnlk9729pd2s4xi7-openjdk-25.0.5.1+2",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/4gkl9irx1vfwvj5vp803pf7vqx7l6isq-openjdk-25.0.5.1+2-debug"
+            }
+          ],
+          "store_path": "/nix/store/hxp206n1cyxnkl5vmnlk9729pd2s4xi7-openjdk-25.0.5.1+2"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/pv5q8d4zqj2r3h42w03fkm4x1zma2rja-openjdk-25.0.5.1+2",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/rx359sl56zs93qzj6b26nb701zdw55d5-openjdk-25.0.5.1+2-debug"
+            }
+          ],
+          "store_path": "/nix/store/pv5q8d4zqj2r3h42w03fkm4x1zma2rja-openjdk-25.0.5.1+2"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,81 @@
+version: "3"
+
+vars:
+  POSTGRES_COMPOSE: 'docker compose -f "{{.TASKFILE_DIR}}/compose.yaml"'
+  POSTGRES_IMAGE: '{{.POSTGRES_IMAGE | default "postgres:19-alpine"}}'
+  POSTGRES_HOST: '{{.POSTGRES_HOST | default "localhost"}}'
+  POSTGRES_PORT: '{{.POSTGRES_PORT | default "5432"}}'
+  POSTGRES_DB: '{{.POSTGRES_DB | default "stackup"}}'
+  POSTGRES_USER: '{{.POSTGRES_USER | default (.DATABASE_USERNAME | default "postgres")}}'
+  POSTGRES_PASSWORD: '{{.POSTGRES_PASSWORD | default (.DATABASE_PASSWORD | default "postgres")}}'
+
+env:
+  POSTGRES_IMAGE: "{{.POSTGRES_IMAGE}}"
+  POSTGRES_PORT: "{{.POSTGRES_PORT}}"
+  POSTGRES_DB: "{{.POSTGRES_DB}}"
+  POSTGRES_USER: "{{.POSTGRES_USER}}"
+  POSTGRES_PASSWORD: "{{.POSTGRES_PASSWORD}}"
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --taskfile "{{.TASKFILE}}" --list
+
+  start:
+    desc: Start Postgres and wait until healthy
+    aliases: [up]
+    silent: true
+    cmds:
+      - "{{.POSTGRES_COMPOSE}} up -d --wait"
+      - 'echo "Postgres is ready at jdbc:postgresql://{{.POSTGRES_HOST}}:{{.POSTGRES_PORT}}/{{.POSTGRES_DB}} (user={{.POSTGRES_USER}})"'
+
+  stop:
+    desc: Stop Postgres (preserves container and data)
+    cmds:
+      - "{{.POSTGRES_COMPOSE}} stop"
+
+  restart:
+    desc: Restart Postgres and wait until healthy
+    cmds:
+      - task: stop
+      - task: start
+
+  down:
+    desc: Stop and remove Postgres container and network (preserves data volume)
+    cmds:
+      - "{{.POSTGRES_COMPOSE}} down"
+
+  status:
+    desc: Show Postgres container status
+    cmds:
+      - "{{.POSTGRES_COMPOSE}} ps -a"
+
+  logs:
+    desc: Follow Postgres logs (pass extra flags after --, e.g. task logs -- --tail 50)
+    cmds:
+      - '{{.POSTGRES_COMPOSE}} logs -f {{.CLI_ARGS | default "--tail 100"}}'
+
+  psql:
+    desc: Open interactive psql shell (or pass args after --, e.g. task psql -- -c '\dt')
+    aliases: [cli, shell]
+    silent: true
+    cmds:
+      - |
+        if [ -t 0 ] && [ -t 1 ]; then
+          {{.POSTGRES_COMPOSE}} exec -e PGPASSWORD="{{.POSTGRES_PASSWORD}}" postgres psql -U "{{.POSTGRES_USER}}" -d "{{.POSTGRES_DB}}" {{.CLI_ARGS}}
+        else
+          {{.POSTGRES_COMPOSE}} exec -T -e PGPASSWORD="{{.POSTGRES_PASSWORD}}" postgres psql -U "{{.POSTGRES_USER}}" -d "{{.POSTGRES_DB}}" {{.CLI_ARGS}}
+        fi
+
+  clean:
+    desc: Stop and remove Postgres container, network, and persistent data volume
+    aliases: [destroy]
+    cmds:
+      - "{{.POSTGRES_COMPOSE}} down -v"
+
+  reset:
+    desc: Wipe Postgres data volume and start fresh
+    cmds:
+      - task: clean
+      - task: start

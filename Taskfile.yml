@@ -1,0 +1,19 @@
+version: "3"
+
+dotenv: [".env"]
+
+includes:
+  postgres:
+    taskfile: ./services/postgres-database/Taskfile.yaml
+    dir: ./services/postgres-database
+  redis:
+    taskfile: ./services/redis-database/Taskfile.yaml
+    dir: ./services/redis-database
+  assessment-service:
+    taskfile: ./services/assessment-service/Taskfile.yaml
+    dir: ./services/assessment-service
+    aliases: [api, backend]
+  web-client:
+    taskfile: ./services/web-client/Taskfile.yaml
+    dir: ./services/web-client
+    aliases: [web, frontend]

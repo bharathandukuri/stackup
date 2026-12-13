@@ -1,0 +1,37 @@
+name: stackup-redis
+
+services:
+  redis:
+    image: ${REDIS_IMAGE:-redis:8.12.1-alpine}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    environment:
+      REDIS_USERNAME: ${REDIS_USERNAME:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_USERNAME" ] && [ "$$REDIS_USERNAME" != "default" ]; then
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            printf 'user default on >%s ~* &* +@all\nuser %s on >%s ~* &* +@all\n' "$$REDIS_PASSWORD" "$$REDIS_USERNAME" "$$REDIS_PASSWORD" > /tmp/users.acl
+          else
+            printf 'user default on nopass ~* &* +@all\nuser %s on nopass ~* &* +@all\n' "$$REDIS_USERNAME" > /tmp/users.acl
+          fi
+          exec redis-server --appendonly yes --aclfile /tmp/users.acl
+        elif [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+        else
+          exec redis-server --appendonly yes
+        fi
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'if [ -n "$$REDIS_PASSWORD" ]; then REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi | grep -q PONG']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  redis_data:

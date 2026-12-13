@@ -1,0 +1,72 @@
+version: "3"
+
+vars:
+  DATABASE_URL: '{{.DATABASE_URL | default "jdbc:postgresql://localhost:5432/stackup"}}'
+  DATABASE_USERNAME: '{{.DATABASE_USERNAME | default "postgres"}}'
+  DATABASE_PASSWORD: '{{.DATABASE_PASSWORD | default "postgres"}}'
+  REDIS_HOST: '{{.REDIS_HOST | default "localhost"}}'
+  REDIS_PORT: '{{.REDIS_PORT | default "6379"}}'
+  REDIS_USERNAME: '{{.REDIS_USERNAME | default ""}}'
+  REDIS_PASSWORD: '{{.REDIS_PASSWORD | default ""}}'
+  REDIS_DATABASE: '{{.REDIS_DATABASE | default "0"}}'
+  CORS_ALLOWED_ORIGIN: '{{.CORS_ALLOWED_ORIGIN | default "http://localhost:5173"}}'
+
+env:
+  DATABASE_URL: "{{.DATABASE_URL}}"
+  DATABASE_USERNAME: "{{.DATABASE_USERNAME}}"
+  DATABASE_PASSWORD: "{{.DATABASE_PASSWORD}}"
+  REDIS_HOST: "{{.REDIS_HOST}}"
+  REDIS_PORT: "{{.REDIS_PORT}}"
+  REDIS_USERNAME: "{{.REDIS_USERNAME}}"
+  REDIS_PASSWORD: "{{.REDIS_PASSWORD}}"
+  REDIS_DATABASE: "{{.REDIS_DATABASE}}"
+  CORS_ALLOWED_ORIGIN: "{{.CORS_ALLOWED_ORIGIN}}"
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --taskfile "{{.TASKFILE}}" --list
+
+  install:
+    desc: Install Maven dependencies locally
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./mvnw dependency:resolve dependency:resolve-plugins
+
+  install-ci:
+    desc: Install Maven dependencies in CI (batch mode)
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./mvnw -B --no-transfer-progress dependency:resolve dependency:resolve-plugins
+
+  run:
+    desc: Run assessment-service locally
+    aliases: [dev, start]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./mvnw spring-boot:run {{.CLI_ARGS}}
+
+  test:
+    desc: Run assessment-service tests
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./mvnw test {{.CLI_ARGS}}
+
+  build:
+    desc: Build executable JAR (skipping tests)
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./mvnw package -DskipTests {{.CLI_ARGS}}
+
+  verify:
+    desc: Run tests and full Maven verification
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./mvnw verify {{.CLI_ARGS}}
+
+  clean:
+    desc: Clean Maven build artifacts
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./mvnw clean
