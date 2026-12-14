@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+tasks:
+  default:
+    silent: true
+    cmd: task --taskfile "{{.TASKFILE}}" --list-all
+
+  workflow_dispatch:
+    desc: Run ci.yaml locally with act (workflow_dispatch)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act workflow_dispatch \
+          --workflows .github/workflows/ci.yaml \
+          --platform ubuntu-24.04=catthehacker/ubuntu:act-22.04 \
+          --pull=false \
+          {{.CLI_ARGS}}
