@@ -1,0 +1,24 @@
+name: "Docker Build Smoke Check"
+description: "Sets up Docker Buildx and builds a Docker image without pushing"
+
+inputs:
+  context:
+    description: "Docker build context path"
+    required: true
+  cache-scope:
+    description: "Buildx GitHub Actions cache scope"
+    required: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+    - name: Build Docker image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: ${{ inputs.context }}
+        push: false
+        cache-from: type=gha,scope=${{ inputs.cache-scope }}
+        cache-to: type=gha,mode=max,scope=${{ inputs.cache-scope }}

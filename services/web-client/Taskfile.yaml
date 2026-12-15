@@ -3,9 +3,6 @@ version: "3"
 vars:
   VITE_API_URL: '{{.VITE_API_URL | default "/api"}}'
 
-env:
-  VITE_API_URL: "{{.VITE_API_URL}}"
-
 tasks:
   default:
     silent: true
@@ -28,18 +25,22 @@ tasks:
     desc: Run web-client dev server locally
     aliases: [dev, start]
     dir: "{{.TASKFILE_DIR}}"
+    env: &web_env
+      VITE_API_URL: "{{.VITE_API_URL}}"
     cmds:
       - "npm run dev{{if .CLI_ARGS}} -- {{.CLI_ARGS}}{{end}}"
 
   build:
     desc: Build production bundle
     dir: "{{.TASKFILE_DIR}}"
+    env: *web_env
     cmds:
       - npm run build
 
   preview:
     desc: Preview production build locally
     dir: "{{.TASKFILE_DIR}}"
+    env: *web_env
     cmds:
       - "npm run preview{{if .CLI_ARGS}} -- {{.CLI_ARGS}}{{end}}"
 

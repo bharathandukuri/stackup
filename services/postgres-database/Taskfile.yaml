@@ -9,13 +9,6 @@ vars:
   POSTGRES_USER: '{{.POSTGRES_USER | default (.DATABASE_USERNAME | default "postgres")}}'
   POSTGRES_PASSWORD: '{{.POSTGRES_PASSWORD | default (.DATABASE_PASSWORD | default "postgres")}}'
 
-env:
-  POSTGRES_IMAGE: "{{.POSTGRES_IMAGE}}"
-  POSTGRES_PORT: "{{.POSTGRES_PORT}}"
-  POSTGRES_DB: "{{.POSTGRES_DB}}"
-  POSTGRES_USER: "{{.POSTGRES_USER}}"
-  POSTGRES_PASSWORD: "{{.POSTGRES_PASSWORD}}"
-
 tasks:
   default:
     silent: true
@@ -26,12 +19,19 @@ tasks:
     desc: Start Postgres and wait until healthy
     aliases: [up]
     silent: true
+    env: &postgres_env
+      POSTGRES_IMAGE: "{{.POSTGRES_IMAGE}}"
+      POSTGRES_PORT: "{{.POSTGRES_PORT}}"
+      POSTGRES_DB: "{{.POSTGRES_DB}}"
+      POSTGRES_USER: "{{.POSTGRES_USER}}"
+      POSTGRES_PASSWORD: "{{.POSTGRES_PASSWORD}}"
     cmds:
       - "{{.POSTGRES_COMPOSE}} up -d --wait"
       - 'echo "Postgres is ready at jdbc:postgresql://{{.POSTGRES_HOST}}:{{.POSTGRES_PORT}}/{{.POSTGRES_DB}} (user={{.POSTGRES_USER}})"'
 
   stop:
     desc: Stop Postgres (preserves container and data)
+    env: *postgres_env
     cmds:
       - "{{.POSTGRES_COMPOSE}} stop"
 
@@ -43,16 +43,19 @@ tasks:
 
   down:
     desc: Stop and remove Postgres container and network (preserves data volume)
+    env: *postgres_env
     cmds:
       - "{{.POSTGRES_COMPOSE}} down"
 
   status:
     desc: Show Postgres container status
+    env: *postgres_env
     cmds:
       - "{{.POSTGRES_COMPOSE}} ps -a"
 
   logs:
     desc: Follow Postgres logs (pass extra flags after --, e.g. task logs -- --tail 50)
+    env: *postgres_env
     cmds:
       - '{{.POSTGRES_COMPOSE}} logs -f {{.CLI_ARGS | default "--tail 100"}}'
 
@@ -60,6 +63,7 @@ tasks:
     desc: Open interactive psql shell (or pass args after --, e.g. task psql -- -c '\dt')
     aliases: [cli, shell]
     silent: true
+    env: *postgres_env
     cmds:
       - |
         if [ -t 0 ] && [ -t 1 ]; then
@@ -71,6 +75,7 @@ tasks:
   clean:
     desc: Stop and remove Postgres container, network, and persistent data volume
     aliases: [destroy]
+    env: *postgres_env
     cmds:
       - "{{.POSTGRES_COMPOSE}} down -v"
 

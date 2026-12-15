@@ -1,0 +1,33 @@
+name: "Install Taskrunner"
+description: "installs the taskrunner binary"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Cache Task
+      id: cache-task
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/bin/task
+        key: task-3.55.0-linux-amd64
+
+    - name: Install Task
+      if: steps.cache-task.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p ~/.local/bin
+
+        curl -fsSL \
+          https://github.com/go-task/task/releases/download/v3.55.0/task_linux_amd64.tar.gz \
+          -o /tmp/task.tar.gz
+
+        tar -xzf /tmp/task.tar.gz -C /tmp task
+        install /tmp/task ~/.local/bin/task
+
+    - name: Add Task to PATH
+      shell: bash
+      run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Verify Task
+      shell: bash
+      run: task --version

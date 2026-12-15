@@ -9,12 +9,6 @@ vars:
   REDIS_PASSWORD: '{{.REDIS_PASSWORD | default ""}}'
   REDIS_DATABASE: '{{.REDIS_DATABASE | default "0"}}'
 
-env:
-  REDIS_IMAGE: "{{.REDIS_IMAGE}}"
-  REDIS_PORT: "{{.REDIS_PORT}}"
-  REDIS_USERNAME: "{{.REDIS_USERNAME}}"
-  REDIS_PASSWORD: "{{.REDIS_PASSWORD}}"
-
 tasks:
   default:
     silent: true
@@ -25,12 +19,18 @@ tasks:
     desc: Start Redis and wait until healthy
     aliases: [up]
     silent: true
+    env: &redis_env
+      REDIS_IMAGE: "{{.REDIS_IMAGE}}"
+      REDIS_PORT: "{{.REDIS_PORT}}"
+      REDIS_USERNAME: "{{.REDIS_USERNAME}}"
+      REDIS_PASSWORD: "{{.REDIS_PASSWORD}}"
     cmds:
       - "{{.REDIS_COMPOSE}} up -d --wait"
       - 'echo "Redis is ready at redis://{{.REDIS_HOST}}:{{.REDIS_PORT}}/{{.REDIS_DATABASE}}"'
 
   stop:
     desc: Stop Redis (preserves container and data)
+    env: *redis_env
     cmds:
       - "{{.REDIS_COMPOSE}} stop"
 
@@ -42,16 +42,19 @@ tasks:
 
   down:
     desc: Stop and remove Redis container and network (preserves data volume)
+    env: *redis_env
     cmds:
       - "{{.REDIS_COMPOSE}} down"
 
   status:
     desc: Show Redis container status
+    env: *redis_env
     cmds:
       - "{{.REDIS_COMPOSE}} ps -a"
 
   logs:
     desc: Follow Redis logs (pass extra flags after --, e.g. task logs -- --tail 50)
+    env: *redis_env
     cmds:
       - '{{.REDIS_COMPOSE}} logs -f {{.CLI_ARGS | default "--tail 100"}}'
 
@@ -59,6 +62,7 @@ tasks:
     desc: Open interactive redis-cli shell (or pass args after --, e.g. task cli -- PING)
     aliases: [redis-cli, shell]
     silent: true
+    env: *redis_env
     cmds:
       - |
         set --
@@ -77,6 +81,7 @@ tasks:
   clean:
     desc: Stop and remove Redis container, network, and persistent data volume
     aliases: [destroy]
+    env: *redis_env
     cmds:
       - "{{.REDIS_COMPOSE}} down -v"
 

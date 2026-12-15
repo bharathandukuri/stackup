@@ -2,6 +2,11 @@ version: "3"
 
 dotenv: [".env"]
 
+vars:
+  PROD_COMPOSE_FILE: '{{.PROD_COMPOSE_FILE | default "compose.prod.yaml"}}'
+  PROD_ENV_FILE: '{{.PROD_ENV_FILE | default ".env.prod"}}'
+  PROD_COMPOSE: 'docker compose -f "{{.PROD_COMPOSE_FILE}}" --env-file "{{.PROD_ENV_FILE}}"'
+
 includes:
   postgres:
     taskfile: ./services/postgres-database/Taskfile.yaml
@@ -17,3 +22,83 @@ includes:
     taskfile: ./services/web-client/Taskfile.yaml
     dir: ./services/web-client
     aliases: [web, frontend]
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --taskfile "{{.TASKFILE}}" --list
+
+  _check-prod-env:
+    internal: true
+    silent: true
+    dir: "{{.TASKFILE_DIR}}"
+    preconditions:
+      - sh: test -f "{{.PROD_ENV_FILE}}"
+        msg: "Missing {{.PROD_ENV_FILE}}. Copy .env.prod.example to {{.PROD_ENV_FILE}} and populate required values."
+
+  prod:config:
+    desc: Validate and print resolved production Compose config
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} config {{.CLI_ARGS}}'
+
+  prod:build:
+    desc: Build production Docker images
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} build {{.CLI_ARGS}}'
+
+  prod:up:
+    desc: Build and start production Compose stack and wait until healthy
+    aliases: [prod:start]
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} up -d --build --wait {{.CLI_ARGS}}'
+
+  prod:stop:
+    desc: Stop production Compose services (preserves containers and data)
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} stop {{.CLI_ARGS}}'
+
+  prod:restart:
+    desc: Restart production Compose services
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} restart {{.CLI_ARGS}}'
+
+  prod:down:
+    desc: Stop and remove production Compose containers and network (preserves volumes)
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} down {{.CLI_ARGS}}'
+
+  prod:status:
+    desc: Show production Compose container status
+    aliases: [prod:ps]
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} ps -a {{.CLI_ARGS}}'
+
+  prod:logs:
+    desc: Follow production Compose logs (pass service or flags after --)
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} logs -f {{.CLI_ARGS | default "--tail 100"}}'
+
+  prod:clean:
+    desc: Stop and remove production Compose containers, network, and volumes
+    aliases: [prod:destroy]
+    deps: [_check-prod-env]
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - '{{.PROD_COMPOSE}} down -v {{.CLI_ARGS}}'
