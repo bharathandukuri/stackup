@@ -1,0 +1,102 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  WORKFLOW: .github/workflows/pr-title.yaml
+  PLATFORM: ubuntu-24.04=catthehacker/ubuntu:act-22.04
+  REPO: bharathandukuri/stackup
+
+tasks:
+  default:
+    silent: true
+    cmd: task --taskfile "{{.TASKFILE}}" --list-all
+
+  validate:
+    desc: Validate pr-title.yaml workflow schema with act
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act pull_request \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --validate \
+          {{.CLI_ARGS}}
+
+  pull_request:
+    desc: Run pr-title.yaml locally with act (EVENT=opened|edited|synchronize|reopened, optional PR=<number>)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    vars:
+      EVENT: '{{.EVENT | default "opened"}}'
+      PR: '{{.PR | default ""}}'
+    preconditions:
+      - sh: test -f "{{.TASKFILE_DIR}}/events/{{.EVENT}}.json"
+        msg: "Unknown EVENT '{{.EVENT}}'. Expected one of: opened, edited, synchronize, reopened."
+    cmds:
+      - |
+        pr_num="{{.PR}}"
+        if [ -z "$pr_num" ] && command -v gh >/dev/null 2>&1; then
+          pr_num="$(gh pr view --json number -q .number 2>/dev/null || true)"
+        fi
+
+        event_file="{{.TASKFILE_DIR}}/events/{{.EVENT}}.json"
+        if [ -n "$pr_num" ]; then
+          tmp_event="$(mktemp)"
+          trap 'rm -f "$tmp_event"' EXIT
+          jq --argjson pr "$pr_num" '.number = $pr | .pull_request.number = $pr' "$event_file" > "$tmp_event"
+          event_file="$tmp_event"
+        else
+          echo "Note: no open PR found on current branch and PR=<number> not set; using event number 1 (GitHub API lookup requires an existing PR)."
+        fi
+
+        token="${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}"
+        act pull_request \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -s GITHUB_TOKEN="$token" \
+          -e "$event_file" \
+          {{.CLI_ARGS}}
+
+  opened:
+    desc: Trigger pr-title.yaml with pull_request opened event
+    cmds:
+      - task: pull_request
+        vars:
+          EVENT: opened
+          CLI_ARGS: "{{.CLI_ARGS}}"
+
+  edited:
+    desc: Trigger pr-title.yaml with pull_request edited event
+    cmds:
+      - task: pull_request
+        vars:
+          EVENT: edited
+          CLI_ARGS: "{{.CLI_ARGS}}"
+
+  synchronize:
+    desc: Trigger pr-title.yaml with pull_request synchronize event
+    cmds:
+      - task: pull_request
+        vars:
+          EVENT: synchronize
+          CLI_ARGS: "{{.CLI_ARGS}}"
+
+  reopened:
+    desc: Trigger pr-title.yaml with pull_request reopened event
+    cmds:
+      - task: pull_request
+        vars:
+          EVENT: reopened
+          CLI_ARGS: "{{.CLI_ARGS}}"
+
+  all:
+    desc: Validate and trigger all pr-title.yaml pull_request action types
+    cmds:
+      - task: validate
+      - task: opened
+      - task: edited
+      - task: synchronize
+      - task: reopened

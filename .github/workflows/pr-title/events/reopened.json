@@ -1,0 +1,25 @@
+{
+  "action": "reopened",
+  "number": 1,
+  "repository": {
+    "name": "stackup",
+    "default_branch": "main",
+    "owner": {
+      "login": "bharathandukuri"
+    }
+  },
+  "pull_request": {
+    "number": 1,
+    "title": "chore: reopen pull request",
+    "labels": [],
+    "base": {
+      "ref": "main",
+      "user": {
+        "login": "bharathandukuri"
+      },
+      "repo": {
+        "name": "stackup"
+      }
+    }
+  }
+}
