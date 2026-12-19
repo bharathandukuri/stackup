@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/bharathandukuri/stackup/compare/v0.2.1...v0.2.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **assessment-service:** upgrade Alpine packages in runtime image ([#13](https://github.com/bharathandukuri/stackup/issues/13)) ([dd5ca6d](https://github.com/bharathandukuri/stackup/commit/dd5ca6d542af30a9160bcc51b82546381f9a463abdea9b7af727c2b318f598c0))
+
 ## [0.2.1](https://github.com/bharathandukuri/stackup/compare/v0.2.0...v0.2.1) (2026-12-19)
 
 
