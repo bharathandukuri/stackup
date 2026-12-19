@@ -1,0 +1,85 @@
+name: EC2 Control
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform on EC2 instance"
+        required: true
+        type: choice
+        default: status
+        options:
+          - start
+          - stop
+          - status
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ vars.EC2_INSTANCE_ID || 'ec2' }}
+  cancel-in-progress: false
+
+jobs:
+  ec2:
+    name: EC2 (${{ inputs.action }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+
+    steps:
+      - name: Configure AWS credentials
+        if: ${{ !env.ACT }}
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Manage EC2 instance
+        if: ${{ !env.ACT }}
+        env:
+          ACTION: ${{ inputs.action }}
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          if [ -z "$INSTANCE_ID" ]; then
+            echo "::error::EC2_INSTANCE_ID variable is not configured"
+            exit 1
+          fi
+
+          case "$ACTION" in
+            start)
+              echo "Starting EC2 instance $INSTANCE_ID..."
+              aws ec2 start-instances --instance-ids "$INSTANCE_ID" >/dev/null
+              aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+              ;;
+            stop)
+              echo "Stopping EC2 instance $INSTANCE_ID..."
+              aws ec2 stop-instances --instance-ids "$INSTANCE_ID" >/dev/null
+              aws ec2 wait instance-stopped --instance-ids "$INSTANCE_ID"
+              ;;
+            status)
+              echo "Checking status of EC2 instance $INSTANCE_ID..."
+              ;;
+            *)
+              echo "::error::Unsupported action: $ACTION"
+              exit 1
+              ;;
+          esac
+
+          read -r state public_ip < <(
+            aws ec2 describe-instances \
+              --instance-ids "$INSTANCE_ID" \
+              --query 'Reservations[0].Instances[0].[State.Name,PublicIpAddress]' \
+              --output text
+          )
+
+          echo "State: $state"
+          echo "Public IP: ${public_ip:-None}"
+
+          {
+            echo "### EC2 Instance ($ACTION)"
+            echo "- **Instance ID:** \`$INSTANCE_ID\`"
+            echo "- **State:** \`$state\`"
+            echo "- **Public IP:** \`${public_ip:-None}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
