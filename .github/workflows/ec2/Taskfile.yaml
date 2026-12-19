@@ -1,0 +1,84 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  WORKFLOW: .github/workflows/ec2.yaml
+  PLATFORM: ubuntu-24.04=catthehacker/ubuntu:act-22.04
+  REPO: bharathandukuri/stackup
+
+tasks:
+  default:
+    silent: true
+    cmd: task --taskfile "{{.TASKFILE}}" --list-all
+
+  validate:
+    desc: Validate ec2.yaml workflow schema with act
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --validate \
+          {{.CLI_ARGS}}
+
+  workflow_dispatch:
+    desc: Run ec2.yaml locally with act (ACTION=status|start|stop; AWS steps skipped under act)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    vars:
+      ACTION: '{{.ACTION | default "status"}}'
+    preconditions:
+      - sh: 'case "{{.ACTION}}" in start|stop|status) exit 0 ;; *) exit 1 ;; esac'
+        msg: "Unsupported ACTION '{{.ACTION}}'. Expected one of: start, stop, status."
+    cmds:
+      - |
+        tmp_event="$(mktemp)"
+        trap 'rm -f "$tmp_event"' EXIT
+        jq --arg action "{{.ACTION}}" \
+          '.inputs.action = $action' \
+          "{{.TASKFILE_DIR}}/events/workflow_dispatch.json" > "$tmp_event"
+
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          --var AWS_REGION="${AWS_REGION:-ap-south-2}" \
+          --var EC2_INSTANCE_ID="${EC2_INSTANCE_ID:-i-local-test}" \
+          -s AWS_ROLE_ARN="${AWS_ROLE_ARN:-}" \
+          -e "$tmp_event" \
+          {{.CLI_ARGS}}
+
+  status:
+    desc: Test ec2.yaml workflow_dispatch with ACTION=status locally
+    cmds:
+      - task: workflow_dispatch
+        vars:
+          ACTION: status
+          CLI_ARGS: "{{.CLI_ARGS}}"
+
+  start:
+    desc: Test ec2.yaml workflow_dispatch with ACTION=start locally
+    cmds:
+      - task: workflow_dispatch
+        vars:
+          ACTION: start
+          CLI_ARGS: "{{.CLI_ARGS}}"
+
+  stop:
+    desc: Test ec2.yaml workflow_dispatch with ACTION=stop locally
+    cmds:
+      - task: workflow_dispatch
+        vars:
+          ACTION: stop
+          CLI_ARGS: "{{.CLI_ARGS}}"
+
+  all:
+    desc: Validate and run all ec2.yaml dispatch actions locally (AWS calls skipped under act)
+    cmds:
+      - task: validate
+      - task: status
+      - task: start
+      - task: stop
