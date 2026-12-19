@@ -1,0 +1,16 @@
+{
+  "action": "published",
+  "release": {
+    "tag_name": "v0.2.0",
+    "name": "v0.2.0",
+    "draft": false,
+    "prerelease": false
+  },
+  "repository": {
+    "name": "stackup",
+    "default_branch": "main",
+    "owner": {
+      "login": "bharathandukuri"
+    }
+  }
+}
