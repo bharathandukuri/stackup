@@ -40,12 +40,19 @@ tasks:
           {{.CLI_ARGS}}
 
   workflow_dispatch:
-    desc: Run publish.yaml locally with workflow_dispatch event (pass optional TAG=v0.2.0)
+    desc: Run publish.yaml locally with workflow_dispatch event (pass optional TAG=v0.2.0, LATEST=true|false)
     dir: "{{.TASKFILE_DIR}}/../../.."
     vars:
       TAG: '{{.TAG | default "v0.2.0"}}'
+      LATEST: '{{.LATEST | default "true"}}'
     cmds:
       - |
+        tmp_event="$(mktemp)"
+        trap 'rm -f "$tmp_event"' EXIT
+        jq --arg tag "{{.TAG}}" --arg latest "{{.LATEST}}" \
+          '.inputs.tag = $tag | .inputs.latest = $latest' \
+          "{{.TASKFILE_DIR}}/events/workflow_dispatch.json" > "$tmp_event"
+
         act workflow_dispatch \
           --workflows "{{.WORKFLOW}}" \
           --platform "{{.PLATFORM}}" \
@@ -54,8 +61,7 @@ tasks:
           --env GITHUB_REPOSITORY="{{.REPO}}" \
           -s DOCKERHUB_USERNAME="${DOCKERHUB_USERNAME:-local}" \
           -s DOCKERHUB_PASSWORD="" \
-          -e "{{.TASKFILE_DIR}}/events/workflow_dispatch.json" \
-          --input tag="{{.TAG}}" \
+          -e "$tmp_event" \
           {{.CLI_ARGS}}
 
   all:
