@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  WORKFLOW: .github/workflows/release.yaml
+  PLATFORM: ubuntu-24.04=catthehacker/ubuntu:act-22.04
+  REPO: bharathandukuri/stackup
+
+tasks:
+  default:
+    silent: true
+    cmd: task --taskfile "{{.TASKFILE}}" --list-all
+
+  validate:
+    desc: Validate release.yaml workflow schema with act
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act push \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --validate \
+          {{.CLI_ARGS}}
+
+  push:
+    desc: Trigger release.yaml locally with push to main event (requires RELEASE_PLEASE_TOKEN for live run)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act push \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -s RELEASE_PLEASE_TOKEN="${RELEASE_PLEASE_TOKEN:-}" \
+          -e "{{.TASKFILE_DIR}}/events/push.json" \
+          {{.CLI_ARGS}}
+
+  workflow_dispatch:
+    desc: Trigger release.yaml locally with workflow_dispatch event (requires RELEASE_PLEASE_TOKEN for live run)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -s RELEASE_PLEASE_TOKEN="${RELEASE_PLEASE_TOKEN:-}" \
+          -e "{{.TASKFILE_DIR}}/events/workflow_dispatch.json" \
+          {{.CLI_ARGS}}
+
+  dryrun:
+    desc: Validate and dry-run all release.yaml triggers safely without calling Release Please API
+    cmds:
+      - task: validate
+      - task: push
+        vars:
+          CLI_ARGS: "--dryrun {{.CLI_ARGS}}"
+      - task: workflow_dispatch
+        vars:
+          CLI_ARGS: "--dryrun {{.CLI_ARGS}}"
