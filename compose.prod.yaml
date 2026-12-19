@@ -23,8 +23,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
 
   assessment-service:
-    build:
-      context: ./services/assessment-service
+    image: ${DOCKERHUB_USERNAME:?DOCKERHUB_USERNAME is required}/stackup-assessment-service:${IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -50,13 +49,31 @@ services:
       start_period: 20s
 
   web-client:
-    build:
-      context: ./services/web-client
+    image: ${DOCKERHUB_USERNAME:?DOCKERHUB_USERNAME is required}/stackup-web-client:${IMAGE_TAG:-latest}
     restart: unless-stopped
-    ports:
-      - "${WEB_PORT:-80}:8080"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web-client:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    command: ["caddy", "reverse-proxy", "--from", "${SITE_ADDRESS:-:80}", "--to", "web-client:8080"]
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -65,3 +82,5 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  caddy_data:
+  caddy_config:

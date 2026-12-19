@@ -44,20 +44,20 @@ tasks:
     cmds:
       - '{{.PROD_COMPOSE}} config {{.CLI_ARGS}}'
 
-  prod:build:
-    desc: Build production Docker images
+  prod:pull:
+    desc: Pull production Docker images from Docker Hub
     deps: [_check-prod-env]
     dir: "{{.TASKFILE_DIR}}"
     cmds:
-      - '{{.PROD_COMPOSE}} build {{.CLI_ARGS}}'
+      - '{{.PROD_COMPOSE}} pull {{.CLI_ARGS}}'
 
   prod:up:
-    desc: Build and start production Compose stack and wait until healthy
+    desc: Start production Compose stack and wait until healthy
     aliases: [prod:start]
     deps: [_check-prod-env]
     dir: "{{.TASKFILE_DIR}}"
     cmds:
-      - '{{.PROD_COMPOSE}} up -d --build --wait {{.CLI_ARGS}}'
+      - '{{.PROD_COMPOSE}} up -d --wait {{.CLI_ARGS}}'
 
   prod:stop:
     desc: Stop production Compose services (preserves containers and data)
