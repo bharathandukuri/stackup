@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  WORKFLOW: .github/workflows/publish.yaml
+  PLATFORM: ubuntu-24.04=catthehacker/ubuntu:act-22.04
+  REPO: bharathandukuri/stackup
+
+tasks:
+  default:
+    silent: true
+    cmd: task --taskfile "{{.TASKFILE}}" --list-all
+
+  validate:
+    desc: Validate publish.yaml workflow schema with act
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act release \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --validate \
+          {{.CLI_ARGS}}
+
+  release:
+    desc: Run publish.yaml locally with release published event (Buildx/login/push skipped under act)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act release \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -s DOCKERHUB_USERNAME="${DOCKERHUB_USERNAME:-local}" \
+          -s DOCKERHUB_PASSWORD="" \
+          -e "{{.TASKFILE_DIR}}/events/release.json" \
+          {{.CLI_ARGS}}
+
+  workflow_dispatch:
+    desc: Run publish.yaml locally with workflow_dispatch event (pass optional TAG=v0.2.0)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    vars:
+      TAG: '{{.TAG | default "v0.2.0"}}'
+    cmds:
+      - |
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -s DOCKERHUB_USERNAME="${DOCKERHUB_USERNAME:-local}" \
+          -s DOCKERHUB_PASSWORD="" \
+          -e "{{.TASKFILE_DIR}}/events/workflow_dispatch.json" \
+          --input tag="{{.TAG}}" \
+          {{.CLI_ARGS}}
+
+  all:
+    desc: Validate and run all publish.yaml triggers locally (metadata check only; login/push skipped under act)
+    cmds:
+      - task: validate
+      - task: release
+      - task: workflow_dispatch
