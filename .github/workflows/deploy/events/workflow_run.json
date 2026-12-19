@@ -1,0 +1,8 @@
+{
+  "action": "completed",
+  "workflow_run": {
+    "name": "Publish Docker Images",
+    "event": "release",
+    "conclusion": "success"
+  }
+}

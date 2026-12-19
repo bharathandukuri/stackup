@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  WORKFLOW: .github/workflows/deploy.yaml
+  PLATFORM: ubuntu-24.04=catthehacker/ubuntu:act-22.04
+  REPO: bharathandukuri/stackup
+
+tasks:
+  default:
+    silent: true
+    cmd: task --taskfile "{{.TASKFILE}}" --list-all
+
+  validate:
+    desc: Validate deploy.yaml workflow schema with act
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --validate \
+          {{.CLI_ARGS}}
+
+  workflow_dispatch:
+    desc: Run deploy.yaml locally with workflow_dispatch event (pass optional TAG=v0.2.0; AWS steps skipped under act)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    vars:
+      TAG: '{{.TAG | default "v0.2.0"}}'
+    cmds:
+      - |
+        tmp_event="$(mktemp)"
+        trap 'rm -f "$tmp_event"' EXIT
+        jq --arg tag "{{.TAG}}" \
+          '.inputs.tag = $tag' \
+          "{{.TASKFILE_DIR}}/events/workflow_dispatch.json" > "$tmp_event"
+
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          --var AWS_REGION="${AWS_REGION:-ap-south-2}" \
+          --var EC2_INSTANCE_ID="${EC2_INSTANCE_ID:-i-local-test}" \
+          -s AWS_ROLE_ARN="${AWS_ROLE_ARN:-}" \
+          -e "$tmp_event" \
+          {{.CLI_ARGS}}
+
+  workflow_run:
+    desc: Run deploy.yaml locally with workflow_run completed event (AWS steps skipped under act)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act workflow_run \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          --var AWS_REGION="${AWS_REGION:-ap-south-2}" \
+          --var EC2_INSTANCE_ID="${EC2_INSTANCE_ID:-i-local-test}" \
+          -s AWS_ROLE_ARN="${AWS_ROLE_ARN:-}" \
+          -e "{{.TASKFILE_DIR}}/events/workflow_run.json" \
+          {{.CLI_ARGS}}
+
+  all:
+    desc: Validate and run all deploy.yaml triggers locally (target resolution runs; AWS steps skipped under act)
+    cmds:
+      - task: validate
+      - task: workflow_dispatch
+      - task: workflow_run
