@@ -1,11 +1,10 @@
 name: stackup
 
-include:
-  - services/postgres-database/compose.yaml
-  - services/redis-database/compose.yaml
-
 services:
   postgres:
+    extends:
+      file: ./services/postgres-database/compose.yaml
+      service: postgres
     ports: !reset []
     restart: unless-stopped
     environment:
@@ -14,6 +13,9 @@ services:
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD is required}
 
   redis:
+    extends:
+      file: ./services/redis-database/compose.yaml
+      service: redis
     ports: !reset []
     restart: unless-stopped
     environment:
@@ -59,3 +61,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+
+volumes:
+  postgres_data:
+  redis_data:
