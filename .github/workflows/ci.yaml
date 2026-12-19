@@ -186,6 +186,7 @@ jobs:
 
       - name: Validate production Compose config
         env:
+          DOCKERHUB_USERNAME: ci_user
           DATABASE_USERNAME: ci_user
           DATABASE_PASSWORD: ci_password
           REDIS_PASSWORD: ci_password
