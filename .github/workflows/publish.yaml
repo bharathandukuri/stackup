@@ -8,7 +8,7 @@ on:
     inputs:
       tag:
         description: "Release tag to publish (e.g. v0.2.0)"
-        required: false
+        required: true
         type: string
 
 permissions:
@@ -31,20 +31,31 @@ jobs:
           - web-client
 
     steps:
-      - name: Validate release tag
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+      - name: Resolve and validate release tag
+        id: release_tag
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
-          if ! git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" >/dev/null; then
-            echo "::error::Release tag ${RELEASE_TAG} does not exist"
+          raw_tag="${EVENT_TAG:-$INPUT_TAG}"
+          if [ -z "$raw_tag" ]; then
+            echo "::error::Release tag is required"
             exit 1
           fi
+
+          tag="v${raw_tag#v}"
+          if ! git ls-remote --exit-code --tags "$REPO_URL" "refs/tags/${tag}" >/dev/null; then
+            echo "::error::Release tag ${tag} does not exist"
+            exit 1
+          fi
+
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
+          ref: ${{ steps.release_tag.outputs.tag }}
 
       - name: Set up Docker Buildx
         if: ${{ !env.ACT }}
@@ -65,8 +76,8 @@ jobs:
           flavor: |
             latest=false
           tags: |
-            type=semver,pattern={{version}},value=${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+            type=semver,pattern={{version}},value=${{ steps.release_tag.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.release_tag.outputs.tag }}
             type=sha,prefix=sha-
             type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
 
