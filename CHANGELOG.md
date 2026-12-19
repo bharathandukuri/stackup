@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/bharathandukuri/stackup/compare/v0.2.0...v0.2.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* probe Caddy port 80 and move deploy scripts to Taskfile ([#10](https://github.com/bharathandukuri/stackup/issues/10)) ([0c52cc2](https://github.com/bharathandukuri/stackup/commit/0c52cc2f419a88d013bd493c2159c503a9bde7525cc62f39c8a48b43f719fa44))
+
 ## [0.2.0](https://github.com/bharathandukuri/stackup/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
