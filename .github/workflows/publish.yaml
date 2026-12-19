@@ -10,6 +10,11 @@ on:
         description: "Release tag to publish (e.g. v0.2.0)"
         required: true
         type: string
+      latest:
+        description: "Also update the :latest Docker tag"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -34,8 +39,11 @@ jobs:
       - name: Resolve and validate release tag
         id: release_tag
         env:
+          EVENT_NAME: ${{ github.event_name }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_LATEST: ${{ inputs.latest }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           raw_tag="${EVENT_TAG:-$INPUT_TAG}"
@@ -50,7 +58,15 @@ jobs:
             exit 1
           fi
 
+          push_latest="false"
+          if [ "$EVENT_NAME" = "release" ] && [ "$PRERELEASE" != "true" ]; then
+            push_latest="true"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_LATEST" = "true" ]; then
+            push_latest="true"
+          fi
+
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "latest=${push_latest}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +95,7 @@ jobs:
             type=semver,pattern={{version}},value=${{ steps.release_tag.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.release_tag.outputs.tag }}
             type=sha,prefix=sha-
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+            type=raw,value=latest,enable=${{ steps.release_tag.outputs.latest == 'true' }}
 
       - name: Build and push
         if: ${{ !env.ACT }}
