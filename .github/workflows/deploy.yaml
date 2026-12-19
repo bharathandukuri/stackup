@@ -33,6 +33,12 @@ jobs:
     environment: production
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Task
+        uses: ./.github/actions/install-task
+
       - name: Resolve deploy target
         id: target
         env:
@@ -42,41 +48,7 @@ jobs:
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
           RAW_URL: https://raw.githubusercontent.com/${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            raw_tag="$INPUT_TAG"
-          else
-            raw_tag="$(
-              curl -fsSL \
-                -H "Authorization: Bearer ${GH_TOKEN}" \
-                -H "Accept: application/vnd.github+json" \
-                "https://api.github.com/repos/${REPO}/releases/latest" \
-                | jq -r '.tag_name // empty'
-            )"
-          fi
-
-          if [ -z "$raw_tag" ]; then
-            echo "::error::Could not determine release tag to deploy"
-            exit 1
-          fi
-
-          image_tag="${raw_tag#v}"
-          git_tag="v${image_tag}"
-
-          if ! git ls-remote --exit-code --tags "$REPO_URL" "refs/tags/${git_tag}" >/dev/null; then
-            echo "::error::Release tag ${git_tag} does not exist"
-            exit 1
-          fi
-
-          if curl -fsSL "${RAW_URL}/${git_tag}/compose.prod.yaml" | grep -q "caddy:"; then
-            compose_ref="$git_tag"
-          else
-            compose_ref="main"
-          fi
-
-          echo "git_tag=${git_tag}" >> "$GITHUB_OUTPUT"
-          echo "image_tag=${image_tag}" >> "$GITHUB_OUTPUT"
-          echo "compose_ref=${compose_ref}" >> "$GITHUB_OUTPUT"
+        run: task --taskfile .github/workflows/deploy/Taskfile.yaml resolve-target
 
       - name: Configure AWS credentials
         if: ${{ !env.ACT }}
@@ -92,110 +64,4 @@ jobs:
           IMAGE_TAG: ${{ steps.target.outputs.image_tag }}
           COMPOSE_REF: ${{ steps.target.outputs.compose_ref }}
           REPO: ${{ github.repository }}
-        run: |
-          if [ -z "$INSTANCE_ID" ]; then
-            echo "::error::EC2_INSTANCE_ID variable is not configured"
-            exit 1
-          fi
-
-          read -r state public_ip < <(
-            aws ec2 describe-instances \
-              --instance-ids "$INSTANCE_ID" \
-              --query 'Reservations[0].Instances[0].[State.Name,PublicIpAddress]' \
-              --output text
-          )
-
-          if [ "$state" != "running" ]; then
-            echo "::error::EC2 instance $INSTANCE_ID is '$state'. Start it with EC2 Control first."
-            exit 1
-          fi
-
-          remote_script="$(
-            cat <<EOF
-          export IMAGE_TAG='${IMAGE_TAG}'
-          export COMPOSE_REF='${COMPOSE_REF}'
-          export RAW_URL='https://raw.githubusercontent.com/${REPO}'
-          EOF
-            cat <<'SCRIPT'
-          set -euo pipefail
-
-          if [ ! -f /opt/stackup/.env.prod ]; then
-            echo "Missing /opt/stackup/.env.prod on EC2" >&2
-            exit 1
-          fi
-
-          mkdir -p /opt/stackup/services/postgres-database /opt/stackup/services/redis-database
-          curl -fsSL "${RAW_URL}/${COMPOSE_REF}/compose.prod.yaml" -o /opt/stackup/compose.prod.yaml
-          curl -fsSL "${RAW_URL}/${COMPOSE_REF}/services/postgres-database/compose.yaml" -o /opt/stackup/services/postgres-database/compose.yaml
-          curl -fsSL "${RAW_URL}/${COMPOSE_REF}/services/redis-database/compose.yaml" -o /opt/stackup/services/redis-database/compose.yaml
-
-          if grep -q '^IMAGE_TAG=' /opt/stackup/.env.prod; then
-            sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=${IMAGE_TAG}|" /opt/stackup/.env.prod
-          else
-            echo "IMAGE_TAG=${IMAGE_TAG}" >> /opt/stackup/.env.prod
-          fi
-          chmod 600 /opt/stackup/.env.prod
-
-          docker compose -f /opt/stackup/compose.prod.yaml --env-file /opt/stackup/.env.prod pull
-          docker compose -f /opt/stackup/compose.prod.yaml --env-file /opt/stackup/.env.prod up -d --wait --remove-orphans
-
-          curl -fsS --retry 5 --retry-delay 2 --retry-connrefused http://127.0.0.1/api/health
-          echo ""
-          docker image prune -f
-          SCRIPT
-          )"
-
-          params="$(jq -n --arg cmd "$remote_script" '{commands: [$cmd]}')"
-          command_id="$(
-            aws ssm send-command \
-              --instance-ids "$INSTANCE_ID" \
-              --document-name "AWS-RunShellScript" \
-              --comment "Deploy StackUp ${IMAGE_TAG}" \
-              --timeout-seconds 600 \
-              --parameters "$params" \
-              --query 'Command.CommandId' \
-              --output text
-          )"
-
-          echo "SSM Command ID: $command_id"
-
-          wait_status=0
-          aws ssm wait command-executed --command-id "$command_id" --instance-id "$INSTANCE_ID" || wait_status=$?
-
-          aws ssm get-command-invocation \
-            --command-id "$command_id" \
-            --instance-id "$INSTANCE_ID" \
-            --query 'StandardOutputContent' \
-            --output text
-
-          stderr="$(
-            aws ssm get-command-invocation \
-              --command-id "$command_id" \
-              --instance-id "$INSTANCE_ID" \
-              --query 'StandardErrorContent' \
-              --output text
-          )"
-          if [ -n "$stderr" ] && [ "$stderr" != "None" ]; then
-            echo "--- stderr ---"
-            echo "$stderr"
-          fi
-
-          invocation_status="$(
-            aws ssm get-command-invocation \
-              --command-id "$command_id" \
-              --instance-id "$INSTANCE_ID" \
-              --query 'Status' \
-              --output text
-          )"
-          if [ "$wait_status" -ne 0 ] || [ "$invocation_status" != "Success" ]; then
-            echo "::error::SSM deploy command failed (status: $invocation_status)"
-            exit 1
-          fi
-
-          {
-            echo "### Deployed StackUp"
-            echo "- **Image Tag:** \`${IMAGE_TAG}\`"
-            echo "- **Compose Ref:** \`${COMPOSE_REF}\`"
-            echo "- **Instance ID:** \`${INSTANCE_ID}\`"
-            echo "- **URL:** http://${public_ip}/"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: task --taskfile .github/workflows/deploy/Taskfile.yaml ssm-deploy
