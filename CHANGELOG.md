@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.2.0](https://github.com/bharathandukuri/stackup/compare/v0.1.0...v0.2.0) (2026-12-19)
+
+
+### Features
+
+* add production Docker Compose, Spring profiles, and Flyway ([9aa38a4](https://github.com/bharathandukuri/stackup/commit/9aa38a499674a9f9fd2fd6d7cfccc1e0da74d95ed5e9b423be4ed88cdbef0893))
+* scaffold services and local development setup ([5db3230](https://github.com/bharathandukuri/stackup/commit/5db3230efb2a3215357128d7157489b023900f78052654fb2142b2d8ca860d45))
