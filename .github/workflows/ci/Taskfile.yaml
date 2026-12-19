@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  WORKFLOW: .github/workflows/ci.yaml
+  PLATFORM: ubuntu-24.04=catthehacker/ubuntu:act-22.04
+  REPO: bharathandukuri/stackup
+
+tasks:
+  default:
+    silent: true
+    cmd: task --taskfile "{{.TASKFILE}}" --list-all
+
+  validate:
+    desc: Validate ci.yaml workflow schema with act
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --validate \
+          {{.CLI_ARGS}}
+
+  workflow_dispatch:
+    desc: Trigger ci.yaml locally with workflow_dispatch event
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act workflow_dispatch \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -e "{{.TASKFILE_DIR}}/events/workflow_dispatch.json" \
+          {{.CLI_ARGS}}
+
+  push:
+    desc: Trigger ci.yaml locally with push to main event
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act push \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -e "{{.TASKFILE_DIR}}/events/push.json" \
+          {{.CLI_ARGS}}
+
+  pull_request:
+    desc: Trigger ci.yaml locally with pull_request to main event (uses local git diff)
+    dir: "{{.TASKFILE_DIR}}/../../.."
+    cmds:
+      - |
+        act pull_request \
+          --workflows "{{.WORKFLOW}}" \
+          --platform "{{.PLATFORM}}" \
+          --pull=false \
+          --bind \
+          --defaultbranch main \
+          --env GITHUB_REPOSITORY="{{.REPO}}" \
+          -s GITHUB_TOKEN= \
+          -e "{{.TASKFILE_DIR}}/events/pull_request.json" \
+          {{.CLI_ARGS}}
+
+  changes:
+    desc: Run only the PR change-detection job locally
+    cmds:
+      - task: pull_request
+        vars:
+          CLI_ARGS: '-j changes {{.CLI_ARGS}}'
+
+  job:
+    desc: Run a single ci.yaml job via workflow_dispatch (pass JOB=<job-id>, default assessment-service)
+    vars:
+      JOB: '{{.JOB | default "assessment-service"}}'
+    cmds:
+      - task: workflow_dispatch
+        vars:
+          CLI_ARGS: '-j "{{.JOB}}" {{.CLI_ARGS}}'
+
+  all:
+    desc: Validate and run all ci.yaml trigger events (workflow_dispatch, push, pull_request)
+    cmds:
+      - task: validate
+      - task: workflow_dispatch
+      - task: push
+      - task: pull_request

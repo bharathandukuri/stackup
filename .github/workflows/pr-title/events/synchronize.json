@@ -1,0 +1,25 @@
+{
+  "action": "synchronize",
+  "number": 1,
+  "repository": {
+    "name": "stackup",
+    "default_branch": "main",
+    "owner": {
+      "login": "bharathandukuri"
+    }
+  },
+  "pull_request": {
+    "number": 1,
+    "title": "ci: update workflow triggers",
+    "labels": [],
+    "base": {
+      "ref": "main",
+      "user": {
+        "login": "bharathandukuri"
+      },
+      "repo": {
+        "name": "stackup"
+      }
+    }
+  }
+}

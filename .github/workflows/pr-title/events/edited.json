@@ -1,0 +1,30 @@
+{
+  "action": "edited",
+  "number": 1,
+  "changes": {
+    "title": {
+      "from": "update readme"
+    }
+  },
+  "repository": {
+    "name": "stackup",
+    "default_branch": "main",
+    "owner": {
+      "login": "bharathandukuri"
+    }
+  },
+  "pull_request": {
+    "number": 1,
+    "title": "fix: resolve login redirect",
+    "labels": [],
+    "base": {
+      "ref": "main",
+      "user": {
+        "login": "bharathandukuri"
+      },
+      "repo": {
+        "name": "stackup"
+      }
+    }
+  }
+}

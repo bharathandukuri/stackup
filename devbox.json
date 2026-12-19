@@ -1,6 +1,12 @@
 {
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.23.0/.schema/devbox.schema.json",
-  "packages": ["go-task@3.53.1", "nodejs@26.14.0", "openjdk25@25.0.5.1+2"],
+  "packages": [
+    "go-task@3.53.1",
+    "nodejs@26.14.0",
+    "openjdk25@25.0.5.1+2",
+    "act@0.2.99",
+    "gh@2.103.0"
+  ],
   "shell": {
     "init_hook": ["echo 'Welcome to Devbox!'"],
     "scripts": {
