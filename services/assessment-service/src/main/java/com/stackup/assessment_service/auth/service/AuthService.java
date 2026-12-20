@@ -2,6 +2,7 @@ package com.stackup.assessment_service.auth.service;
 
 import com.stackup.assessment_service.auth.config.AuthProperties;
 import com.stackup.assessment_service.auth.dto.AuthResponse;
+import com.stackup.assessment_service.auth.dto.ChangePasswordRequest;
 import com.stackup.assessment_service.auth.dto.LoginRequest;
 import com.stackup.assessment_service.auth.dto.RegisterRequest;
 import com.stackup.assessment_service.auth.dto.RegisterResponse;
@@ -184,6 +185,7 @@ public class AuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setMustChangePassword(false);
         boolean newlyVerified = false;
         if (!user.isEmailVerified()) {
             user.setEmailVerified(true);
@@ -197,6 +199,31 @@ public class AuthService {
         if (newlyVerified) {
             publishWelcomeEmail(user);
         }
+    }
+
+    @Transactional
+    public AuthResult changePassword(UUID userId, ChangePasswordRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        if (!user.isEnabled()) {
+            throw new DisabledException("Account is disabled");
+        }
+        if (!user.isEmailVerified()) {
+            throw new EmailNotVerifiedException("Please verify your email address before signing in");
+        }
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new IllegalArgumentException("Current password is incorrect");
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new IllegalArgumentException("New password must be different from your current password");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setMustChangePassword(false);
+        User saved = userRepository.save(user);
+        refreshTokenService.revokeAllForUser(saved.getId());
+        return issueTokens(saved);
     }
 
     @Transactional(readOnly = true)

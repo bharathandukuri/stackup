@@ -1,5 +1,6 @@
 import type {
   AuthResponse,
+  ChangePasswordInput,
   ForgotPasswordInput,
   LoginInput,
   MessageResponse,
@@ -55,6 +56,16 @@ export async function resetPasswordApi(
   input: ResetPasswordInput,
 ): Promise<void> {
   await apiClient.post("/auth/reset-password", input)
+}
+
+export async function changePasswordApi(
+  input: ChangePasswordInput,
+): Promise<AuthResponse> {
+  const { data } = await apiClient.post<AuthResponse>(
+    "/auth/change-password",
+    input,
+  )
+  return data
 }
 
 export async function refreshApi(): Promise<AuthResponse> {

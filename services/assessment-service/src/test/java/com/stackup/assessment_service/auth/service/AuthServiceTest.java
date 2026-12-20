@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.auth.service;
 
 import com.stackup.assessment_service.auth.config.AuthProperties;
+import com.stackup.assessment_service.auth.dto.ChangePasswordRequest;
 import com.stackup.assessment_service.auth.dto.LoginRequest;
 import com.stackup.assessment_service.auth.dto.RegisterRequest;
 import com.stackup.assessment_service.auth.dto.RegisterResponse;
@@ -352,6 +353,45 @@ class AuthServiceTest {
         when(userRepository.findById(missingId)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> authService.getCurrentUser(missingId))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void changePasswordValidatesCurrentAndNewPasswordClearsFlagAndRotatesTokens() {
+        UUID userId = UUID.randomUUID();
+        User user = buildUser(userId, "admin@example.com", Role.ADMIN, true, true);
+        user.setMustChangePassword(true);
+        user.setPasswordHash("current-hash");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong-pass", "current-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.changePassword(
+                userId, new ChangePasswordRequest("wrong-pass", "NewStrongPass123!")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("incorrect");
+
+        when(passwordEncoder.matches("current-pass", "current-hash")).thenReturn(true);
+        when(passwordEncoder.matches("current-pass", "current-hash")).thenReturn(true);
+        assertThatThrownBy(() -> authService.changePassword(
+                userId, new ChangePasswordRequest("current-pass", "current-pass")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("different");
+
+        when(passwordEncoder.matches("NewStrongPass123!", "current-hash")).thenReturn(false);
+        when(passwordEncoder.encode("NewStrongPass123!")).thenReturn("new-hash");
+        when(userRepository.save(user)).thenReturn(user);
+        when(jwtService.generateAccessToken(user)).thenReturn("fresh-jwt");
+        when(jwtService.accessTokenExpiresInSeconds()).thenReturn(900L);
+        when(refreshTokenService.issue(userId)).thenReturn("fresh-refresh");
+
+        AuthService.AuthResult result = authService.changePassword(
+                userId, new ChangePasswordRequest("current-pass", "NewStrongPass123!"));
+
+        assertThat(user.getPasswordHash()).isEqualTo("new-hash");
+        assertThat(user.isMustChangePassword()).isFalse();
+        verify(refreshTokenService).revokeAllForUser(userId);
+        assertThat(result.response().accessToken()).isEqualTo("fresh-jwt");
+        assertThat(result.response().user().mustChangePassword()).isFalse();
+        assertThat(result.refreshToken()).isEqualTo("fresh-refresh");
     }
 
     private User buildUser(UUID id, String email, Role role, boolean enabled, boolean emailVerified) {

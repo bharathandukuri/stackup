@@ -7,6 +7,6 @@ export const queryKeys = {
   },
   users: {
     root: ["users"] as const,
-    all: ["users", "list"] as const,
+    list: (params: Record<string, unknown>) => ["users", "list", params] as const,
   },
 } as const

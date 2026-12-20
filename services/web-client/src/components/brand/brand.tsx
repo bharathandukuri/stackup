@@ -59,7 +59,7 @@ export function BrandLogo({ size = "md", className }: BrandLogoProps) {
   )
 }
 
-function BrandWordmark() {
+export function BrandWordmark() {
   const { name, accentSuffix } = BRAND
   if (accentSuffix && name.endsWith(accentSuffix) && name.length > accentSuffix.length) {
     const prefix = name.slice(0, name.length - accentSuffix.length)

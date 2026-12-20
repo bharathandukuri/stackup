@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.auth.controller;
 
 import com.stackup.assessment_service.auth.dto.AuthResponse;
+import com.stackup.assessment_service.auth.dto.ChangePasswordRequest;
 import com.stackup.assessment_service.auth.dto.ForgotPasswordRequest;
 import com.stackup.assessment_service.auth.dto.LoginRequest;
 import com.stackup.assessment_service.auth.dto.MessageResponse;
@@ -158,6 +159,25 @@ public class AuthController {
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         authService.resetPassword(request);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/change-password")
+    @RateLimit(
+            name = "auth-change-password",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 10,
+            window = 15,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = UserOrIpKeyResolver.class)
+    public ResponseEntity<AuthResponse> changePassword(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody ChangePasswordRequest request) {
+        AuthService.AuthResult result = authService.changePassword(principal.getId(), request);
+        ResponseCookie cookie = refreshCookieService.buildRefreshCookie(result.refreshToken());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(result.response());
     }
 
     @PostMapping("/refresh")

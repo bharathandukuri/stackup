@@ -18,9 +18,11 @@ import java.time.Instant;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -168,6 +170,64 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void changePasswordClearsMustChangeFlagRotatesRefreshTokenAndUpdatesCredentials() throws Exception {
+        User user = createUser("rotate@example.com", "TempPass123!", "Temp Admin", Role.ADMIN);
+        user.setMustChangePassword(true);
+        userRepository.save(user);
+
+        MvcResult loginResult = login(user.getEmail(), "TempPass123!");
+        String accessToken = extractField(loginResult, "accessToken");
+        String initialRefresh = extractCookieValue(
+                loginResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+
+        mockMvc.perform(post("/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "currentPassword", "WrongPass123!",
+                                "newPassword", "PersonalPass456!"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        MvcResult changeResult = mockMvc.perform(post("/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "currentPassword", "TempPass123!",
+                                "newPassword", "PersonalPass456!"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.user.mustChangePassword").value(false))
+                .andReturn();
+
+        String rotatedRefresh = extractCookieValue(
+                changeResult.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+        assertThat(rotatedRefresh).isNotBlank().isNotEqualTo(initialRefresh);
+
+        // Old refresh token is revoked
+        mockMvc.perform(post("/auth/refresh")
+                        .cookie(new Cookie("stackup_refresh_token", initialRefresh)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+        // New refresh token works
+        mockMvc.perform(post("/auth/refresh")
+                        .cookie(new Cookie("stackup_refresh_token", rotatedRefresh)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.mustChangePassword").value(false));
+
+        // Old password fails, new password succeeds
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", user.getEmail(),
+                                "password", "TempPass123!"))))
+                .andExpect(status().isUnauthorized());
+
+        login(user.getEmail(), "PersonalPass456!");
+    }
+
+    @Test
     void roleBasedAuthorizationAndAccountDisablingWorkEndToEnd() throws Exception {
         User candidate = createUser("candidate@example.com", "Candidate123!", "Candidate User", Role.CANDIDATE);
         User admin = createUser("admin@example.com", "AdminPass123!", "Admin User", Role.ADMIN);
@@ -184,11 +244,16 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
 
-        // Admin can list users and promote candidate -> CREATOR
+        // Admin can list paginated users + stats and promote candidate -> CREATOR
         mockMvc.perform(get("/users")
+                        .param("page", "0")
+                        .param("size", "1")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.stats.total").value(2));
 
         mockMvc.perform(patch("/users/{id}/role", candidate.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
@@ -204,13 +269,81 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
 
-        // Admin cannot remove own ADMIN role
+        // Admin cannot modify own role or account status
         mockMvc.perform(patch("/users/{id}/role", admin.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("role", "CANDIDATE"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        mockMvc.perform(patch("/users/{id}/role", admin.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("role", "ADMIN"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        mockMvc.perform(patch("/users/{id}/status", admin.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("enabled", false))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        // Admin can provision a new verified user and reject duplicate email
+        mockMvc.perform(post("/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "provisioned@example.com",
+                                "password", "Provisioned123!",
+                                "fullName", "Provisioned Creator",
+                                "role", "CREATOR",
+                                "emailVerified", true,
+                                "mustChangePassword", true))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.email").value("provisioned@example.com"))
+                .andExpect(jsonPath("$.role").value("CREATOR"))
+                .andExpect(jsonPath("$.emailVerified").value(true))
+                .andExpect(jsonPath("$.mustChangePassword").value(true));
+
+        login("provisioned@example.com", "Provisioned123!");
+
+        mockMvc.perform(post("/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "provisioned@example.com",
+                                "password", "Provisioned123!",
+                                "fullName", "Duplicate",
+                                "role", "CANDIDATE",
+                                "emailVerified", true,
+                                "mustChangePassword", true))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+
+        // Admin creating an unverified user prevents immediate password login until verified
+        mockMvc.perform(post("/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "unverified-admin-created@example.com",
+                                "password", "PendingPass123!",
+                                "fullName", "Pending Candidate",
+                                "role", "CANDIDATE",
+                                "emailVerified", false,
+                                "mustChangePassword", true))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.emailVerified").value(false));
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "unverified-admin-created@example.com",
+                                "password", "PendingPass123!"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
 
         // Disabling candidate blocks access token, refresh token, and password login
         mockMvc.perform(patch("/users/{id}/status", candidate.getId())
@@ -237,6 +370,57 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
                                 "password", "Candidate123!"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("ACCOUNT_DISABLED"));
+
+        // Admin can edit and delete another user, while self-edit and self-delete are blocked
+        User unverifiedTarget = userRepository.findByEmailIgnoreCase("unverified-admin-created@example.com")
+                .orElseThrow();
+
+        mockMvc.perform(put("/users/{id}", unverifiedTarget.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "updated-candidate@example.com",
+                                "fullName", "Verified Candidate",
+                                "role", "CANDIDATE",
+                                "enabled", true,
+                                "emailVerified", true,
+                                "mustChangePassword", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("updated-candidate@example.com"))
+                .andExpect(jsonPath("$.fullName").value("Verified Candidate"))
+                .andExpect(jsonPath("$.emailVerified").value(true));
+
+        login("updated-candidate@example.com", "PendingPass123!");
+
+        mockMvc.perform(put("/users/{id}", admin.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", admin.getEmail(),
+                                "fullName", "Changed Admin",
+                                "role", "ADMIN",
+                                "enabled", true,
+                                "emailVerified", true,
+                                "mustChangePassword", false))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        mockMvc.perform(delete("/users/{id}", admin.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        mockMvc.perform(delete("/users/{id}", unverifiedTarget.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "updated-candidate@example.com",
+                                "password", "PendingPass123!"))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
     }
 
     private User createUser(String email, String rawPassword, String fullName, Role role) {

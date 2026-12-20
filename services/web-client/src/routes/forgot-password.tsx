@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Navigate, createFileRoute } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import {
   AlertCircleIcon,
   MailCheckIcon,
@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/card"
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
-import { useAuth } from "@/features/auth/context/auth-context"
 import { useForgotPasswordMutation } from "@/features/auth/hooks/use-auth-queries"
 import {
   forgotPasswordSchema,
@@ -29,8 +28,11 @@ import {
   formatRateLimitMessage,
   parseApiError,
 } from "@/lib/api-error"
+import { redirectIfAuthenticatedBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/forgot-password")({
+  beforeLoad: ({ context }) =>
+    redirectIfAuthenticatedBeforeLoad(context.queryClient),
   component: ForgotPasswordPage,
 })
 
@@ -39,7 +41,6 @@ const DEFAULT_VALUES: ForgotPasswordFormValues = {
 }
 
 function ForgotPasswordPage() {
-  const { isAuthenticated } = useAuth()
   const forgotMutation = useForgotPasswordMutation()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
@@ -83,10 +84,6 @@ function ForgotPasswordPage() {
       }
     },
   })
-
-  if (isAuthenticated) {
-    return <Navigate to="/" replace />
-  }
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">

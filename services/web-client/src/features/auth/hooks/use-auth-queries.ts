@@ -1,9 +1,12 @@
 import {
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query"
 import {
+  changePasswordApi,
   forgotPasswordApi,
   getMeApi,
   loginApi,
@@ -15,7 +18,8 @@ import {
   verifyEmailApi,
 } from "@/features/auth/api/auth-api"
 import type { AuthResponse, User } from "@/features/auth/types/auth"
-import { parseApiError } from "@/lib/api-error"
+import { API_ERROR_CODES, parseApiError } from "@/lib/api-error"
+import { notify } from "@/lib/notify"
 import { queryKeys } from "@/lib/query-keys"
 import { clearAccessToken, setAccessToken } from "@/lib/token-store"
 
@@ -41,10 +45,22 @@ export function clearSessionCaches(
   })
 }
 
-export function useSessionRestoreQuery() {
-  const queryClient = useQueryClient()
+export class SessionVerificationError extends Error {
+  readonly causeError: unknown
 
-  return useQuery({
+  constructor(causeError: unknown) {
+    super(
+      causeError instanceof Error
+        ? causeError.message
+        : "Unable to verify session",
+    )
+    this.name = "SessionVerificationError"
+    this.causeError = causeError
+  }
+}
+
+export function sessionQueryOptions(queryClient: QueryClient) {
+  return queryOptions({
     queryKey: queryKeys.auth.session,
     queryFn: async (): Promise<User | null> => {
       try {
@@ -57,9 +73,16 @@ export function useSessionRestoreQuery() {
         if (parsed.isUnauthorized) {
           clearAccessToken()
           queryClient.setQueryData<User | null>(queryKeys.auth.me, null)
+          if (parsed.code === API_ERROR_CODES.ACCOUNT_DISABLED) {
+            notify.error("Account disabled", {
+              id: "account-disabled",
+              description:
+                "Your account has been disabled. Please contact an administrator.",
+            })
+          }
           return null
         }
-        throw error
+        throw new SessionVerificationError(error)
       }
     },
     staleTime: Infinity,
@@ -68,6 +91,15 @@ export function useSessionRestoreQuery() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+}
+
+export function ensureSessionUser(queryClient: QueryClient): Promise<User | null> {
+  return queryClient.ensureQueryData(sessionQueryOptions(queryClient))
+}
+
+export function useSessionRestoreQuery() {
+  const queryClient = useQueryClient()
+  return useQuery(sessionQueryOptions(queryClient))
 }
 
 export function useMeQuery(enabled = true) {
@@ -117,6 +149,18 @@ export function useForgotPasswordMutation() {
 export function useResetPasswordMutation() {
   return useMutation({
     mutationFn: resetPasswordApi,
+  })
+}
+
+export function useChangePasswordMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: Parameters<typeof changePasswordApi>[0]) => {
+      const res = await changePasswordApi(input)
+      syncAuthenticatedSession(queryClient, res)
+      return res
+    },
   })
 }
 

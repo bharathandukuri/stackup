@@ -7,6 +7,7 @@ export interface User {
   role: Role
   enabled: boolean
   emailVerified: boolean
+  mustChangePassword: boolean
   createdAt: string
 }
 
@@ -51,5 +52,10 @@ export interface ForgotPasswordInput {
 
 export interface ResetPasswordInput {
   token: string
+  newPassword: string
+}
+
+export interface ChangePasswordInput {
+  currentPassword: string
   newPassword: string
 }

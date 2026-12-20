@@ -13,6 +13,7 @@ public record UserResponse(
         Role role,
         boolean enabled,
         boolean emailVerified,
+        boolean mustChangePassword,
         Instant createdAt
 ) {
     public static UserResponse from(User user) {
@@ -23,6 +24,7 @@ public record UserResponse(
                 user.getRole(),
                 user.isEnabled(),
                 user.isEmailVerified(),
+                user.isMustChangePassword(),
                 user.getCreatedAt());
     }
 }

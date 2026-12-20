@@ -1,7 +1,8 @@
 import { useState } from "react"
-import { Link, Navigate, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import {
   AlertCircleIcon,
+  BanIcon,
   LockKeyholeIcon,
   LogInIcon,
   MailIcon,
@@ -31,8 +32,19 @@ import {
   parseApiError,
 } from "@/lib/api-error"
 import { notify } from "@/lib/notify"
+import { parseRedirectLocation, sanitizeRedirect } from "@/lib/redirect"
+import { redirectIfAuthenticatedBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/login")({
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+    const redirect =
+      typeof search.redirect === "string"
+        ? sanitizeRedirect(search.redirect)
+        : undefined
+    return redirect && redirect !== "/" ? { redirect } : {}
+  },
+  beforeLoad: ({ context, search }) =>
+    redirectIfAuthenticatedBeforeLoad(context.queryClient, search.redirect),
   component: LoginPage,
 })
 
@@ -42,10 +54,12 @@ const DEFAULT_VALUES: LoginFormValues = {
 }
 
 function LoginPage() {
+  const { redirect } = Route.useSearch()
   const navigate = useNavigate()
-  const { isAuthenticated, login } = useAuth()
+  const { login } = useAuth()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
+  const [isAccountDisabled, setIsAccountDisabled] = useState(false)
 
   const form = useAppForm({
     defaultValues: DEFAULT_VALUES,
@@ -57,16 +71,35 @@ function LoginPage() {
     onSubmit: async ({ value }) => {
       setSubmitError(null)
       setUnverifiedEmail(null)
+      setIsAccountDisabled(false)
       const trimmedEmail = value.email.trim()
       try {
-        await login({
+        const loggedInUser = await login({
           email: trimmedEmail,
           password: value.password,
         })
+        if (loggedInUser.mustChangePassword) {
+          notify.info("Password update required", {
+            description: "Please replace the default password to continue.",
+          })
+          await navigate({
+            to: "/change-password",
+            search: redirect ? { redirect } : undefined,
+            replace: true,
+          })
+          return
+        }
+
         notify.success("Welcome back", {
           description: "Signed in to your account.",
         })
-        await navigate({ to: "/", replace: true })
+        const target = parseRedirectLocation(redirect)
+        await navigate({
+          to: target.pathname as "/",
+          ...(target.search ? { search: target.search as never } : {}),
+          ...(target.hash ? { hash: target.hash } : {}),
+          replace: true,
+        })
       } catch (error) {
         const parsed = parseApiError(error)
 
@@ -90,9 +123,7 @@ function LoginPage() {
         }
 
         if (parsed.code === API_ERROR_CODES.ACCOUNT_DISABLED) {
-          setSubmitError(
-            "Your account is disabled. Please contact an administrator.",
-          )
+          setIsAccountDisabled(true)
           return
         }
 
@@ -123,10 +154,6 @@ function LoginPage() {
       }
     },
   })
-
-  if (isAuthenticated) {
-    return <Navigate to="/" replace />
-  }
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
@@ -189,6 +216,25 @@ function LoginPage() {
                     </form.AppField>
                   </FieldGroup>
                 </FieldSet>
+
+                {isAccountDisabled && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-left"
+                  >
+                    <BanIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium leading-none text-foreground">
+                        Account disabled
+                      </p>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        Your account has been deactivated by an administrator.
+                        Contact your platform administrator or organization
+                        support to restore access.
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {unverifiedEmail && (
                   <div

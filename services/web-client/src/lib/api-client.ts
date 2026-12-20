@@ -4,6 +4,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios"
 import type { AuthResponse } from "@/features/auth/types/auth"
+import { API_ERROR_CODES, parseApiError } from "@/lib/api-error"
 import {
   getAccessToken,
   notifyUnauthorized,
@@ -111,7 +112,12 @@ apiClient.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${nextToken}`
       return apiClient(originalRequest)
     } catch (refreshError) {
-      notifyUnauthorized()
+      const parsed = parseApiError(refreshError)
+      notifyUnauthorized(
+        parsed.code === API_ERROR_CODES.ACCOUNT_DISABLED
+          ? "disabled"
+          : "expired",
+      )
       return Promise.reject(refreshError)
     }
   },

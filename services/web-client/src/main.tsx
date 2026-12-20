@@ -6,21 +6,17 @@ import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toast"
 import { BRAND } from "@/config/brand"
+import {
+  SessionCheckingScreen,
+  SessionErrorScreen,
+} from "@/features/auth/components/auth-route-screens"
 import { AuthProvider } from "@/features/auth/context/auth-context"
-import { initCursorGlow } from "@/lib/cursor-glow"
 import { API_ERROR_CODES, parseApiError } from "@/lib/api-error"
+import { initCursorGlow } from "@/lib/cursor-glow"
 import "./index.css"
 import { routeTree } from "./routeTree.gen"
 
 initCursorGlow()
-
-const appRouter = createRouter({ routeTree })
-
-declare module "@tanstack/react-router" {
-  interface Register {
-    router: typeof appRouter
-  }
-}
 
 document.title = BRAND.name
 
@@ -45,15 +41,33 @@ const queryClient = new QueryClient({
   },
 })
 
+const appRouter = createRouter({
+  routeTree,
+  context: { queryClient },
+  defaultPendingComponent: SessionCheckingScreen,
+  defaultPendingMs: 100,
+  defaultPendingMinMs: 200,
+  defaultErrorComponent: SessionErrorScreen,
+})
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof appRouter
+  }
+}
+
+function handleUnauthorized() {
+  void appRouter.invalidate()
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <Toaster>
-          <AuthProvider>
-            <RouterProvider router={appRouter} />
-          </AuthProvider>
-        </Toaster>
+        <AuthProvider onUnauthorized={handleUnauthorized}>
+          <RouterProvider router={appRouter} />
+        </AuthProvider>
+        <Toaster />
       </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,

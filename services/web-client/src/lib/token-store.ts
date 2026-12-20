@@ -1,4 +1,6 @@
-type UnauthorizedListener = () => void
+export type UnauthorizedReason = "expired" | "disabled"
+
+type UnauthorizedListener = (reason: UnauthorizedReason) => void
 
 let accessToken: string | null = null
 const listeners = new Set<UnauthorizedListener>()
@@ -22,9 +24,9 @@ export function subscribeUnauthorized(listener: UnauthorizedListener): () => voi
   }
 }
 
-export function notifyUnauthorized(): void {
+export function notifyUnauthorized(reason: UnauthorizedReason = "expired"): void {
   clearAccessToken()
   for (const listener of listeners) {
-    listener()
+    listener(reason)
   }
 }

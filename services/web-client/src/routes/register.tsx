@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Link, Navigate, createFileRoute } from "@tanstack/react-router"
+import { Link, createFileRoute } from "@tanstack/react-router"
 import {
   AlertCircleIcon,
   ArrowRightIcon,
@@ -34,8 +34,11 @@ import {
   formatRateLimitMessage,
   parseApiError,
 } from "@/lib/api-error"
+import { redirectIfAuthenticatedBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/register")({
+  beforeLoad: ({ context }) =>
+    redirectIfAuthenticatedBeforeLoad(context.queryClient),
   component: RegisterPage,
 })
 
@@ -47,7 +50,7 @@ const DEFAULT_VALUES: RegisterFormValues = {
 }
 
 function RegisterPage() {
-  const { isAuthenticated, register } = useAuth()
+  const { register } = useAuth()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [pendingVerification, setPendingVerification] = useState<string | null>(
     null,
@@ -120,10 +123,6 @@ function RegisterPage() {
       }
     },
   })
-
-  if (isAuthenticated) {
-    return <Navigate to="/" replace />
-  }
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">

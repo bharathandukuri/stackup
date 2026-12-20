@@ -48,10 +48,18 @@ class AdminBootstrapIntegrationTest {
         assertThat(seeded.isEnabled()).isTrue();
         assertThat(seeded.isEmailVerified()).isTrue();
         assertThat(seeded.getEmailVerifiedAt()).isNotNull();
+        assertThat(seeded.isMustChangePassword()).isTrue();
         assertThat(passwordEncoder.matches("BootstrapSecret123!", seeded.getPasswordHash())).isTrue();
 
         long countBefore = userRepository.count();
         adminBootstrapRunner.run(new DefaultApplicationArguments());
         assertThat(userRepository.count()).isEqualTo(countBefore);
+
+        // Even if the admin's email is updated, re-running bootstrap will not recreate another ADMIN
+        seeded.setEmail("owner@example.com");
+        userRepository.save(seeded);
+        adminBootstrapRunner.run(new DefaultApplicationArguments());
+        assertThat(userRepository.count()).isEqualTo(countBefore);
+        assertThat(userRepository.existsByEmailIgnoreCase("bootstrap.admin@example.com")).isFalse();
     }
 }

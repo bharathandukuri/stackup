@@ -1,5 +1,5 @@
-import { Link, Navigate, createFileRoute, useNavigate } from "@tanstack/react-router"
-import { LogOutIcon, UsersIcon } from "lucide-react"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import { KeyRoundIcon, LogOutIcon, ShieldCheckIcon } from "lucide-react"
 import { BrandMark } from "@/components/brand/brand"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,17 +13,20 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { useAuth } from "@/features/auth/context/auth-context"
 import { notify } from "@/lib/notify"
+import { requireAuthBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/")({
+  beforeLoad: ({ context, location }) =>
+    requireAuthBeforeLoad(context.queryClient, location),
   component: DashboardPage,
 })
 
 function DashboardPage() {
   const navigate = useNavigate()
-  const { user, isAuthenticated, isLoggingOut, logout, hasRole } = useAuth()
+  const { user, isLoggingOut, logout, hasRole } = useAuth()
 
-  if (!isAuthenticated || !user) {
-    return <Navigate to="/login" replace />
+  if (!user) {
+    return null
   }
 
   const handleLogout = async () => {
@@ -81,17 +84,28 @@ function DashboardPage() {
               </span>
             </div>
 
-            {hasRole("ADMIN") && (
-              <div className="pt-3">
-                <Link
-                  to="/admin/users"
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
+            <div className="flex flex-wrap gap-2 pt-3">
+              {hasRole("ADMIN") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  nativeButton={false}
+                  render={<Link to="/admin/users" />}
                 >
-                  <UsersIcon className="size-4" />
-                  Manage users
-                </Link>
-              </div>
-            )}
+                  <ShieldCheckIcon />
+                  Open Admin Dashboard
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<Link to="/change-password" />}
+              >
+                <KeyRoundIcon />
+                Change Password
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </main>

@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,7 +43,7 @@ public class AdminBootstrapRunner implements ApplicationRunner {
         }
 
         String normalizedEmail = adminConfig.email().trim().toLowerCase(Locale.ROOT);
-        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+        if (userRepository.existsByRole(Role.ADMIN) || userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             return;
         }
 
@@ -57,8 +58,13 @@ public class AdminBootstrapRunner implements ApplicationRunner {
         admin.setEnabled(true);
         admin.setEmailVerified(true);
         admin.setEmailVerifiedAt(Instant.now());
+        admin.setMustChangePassword(true);
 
-        userRepository.save(admin);
-        log.info("Bootstrapped initial ADMIN user: {}", normalizedEmail);
+        try {
+            userRepository.saveAndFlush(admin);
+            log.info("Bootstrapped initial ADMIN user: {}", normalizedEmail);
+        } catch (DataIntegrityViolationException ex) {
+            log.debug("Initial ADMIN bootstrap skipped after concurrent insert for {}", normalizedEmail);
+        }
     }
 }

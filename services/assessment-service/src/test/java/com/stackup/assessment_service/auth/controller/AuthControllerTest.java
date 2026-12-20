@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.auth.controller;
 
 import com.stackup.assessment_service.auth.dto.AuthResponse;
+import com.stackup.assessment_service.auth.dto.ChangePasswordRequest;
 import com.stackup.assessment_service.auth.dto.ForgotPasswordRequest;
 import com.stackup.assessment_service.auth.dto.LoginRequest;
 import com.stackup.assessment_service.auth.dto.RegisterRequest;
@@ -106,7 +107,7 @@ class AuthControllerTest {
     void registerReturnsCreatedWithoutSessionTokens() throws Exception {
         UUID userId = UUID.randomUUID();
         UserResponse user = new UserResponse(
-                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, false, Instant.now());
+                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, false, false, Instant.now());
         when(authService.register(any(RegisterRequest.class)))
                 .thenReturn(new RegisterResponse("Please verify your email.", user));
 
@@ -156,7 +157,7 @@ class AuthControllerTest {
     void loginReturnsOkWithCookieAndBody() throws Exception {
         UUID userId = UUID.randomUUID();
         UserResponse user = new UserResponse(
-                userId, "bob@example.com", "Bob", Role.CREATOR, true, true, Instant.now());
+                userId, "bob@example.com", "Bob", Role.CREATOR, true, true, false, Instant.now());
         when(authService.login(any(LoginRequest.class)))
                 .thenReturn(new AuthService.AuthResult(
                         new AuthResponse("access-jwt", "Bearer", 900L, user), "refresh-abc"));
@@ -245,7 +246,7 @@ class AuthControllerTest {
     void refreshAndLogoutHandleCookiesAndErrors() throws Exception {
         UUID userId = UUID.randomUUID();
         UserResponse user = new UserResponse(
-                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, true, Instant.now());
+                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, true, false, Instant.now());
         when(authService.refresh("cookie-val"))
                 .thenReturn(new AuthService.AuthResult(
                         new AuthResponse("fresh-jwt", "Bearer", 900L, user), "next-refresh"));
@@ -296,5 +297,56 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.email").value("me@example.com"))
                 .andExpect(jsonPath("$.emailVerified").value(true))
                 .andExpect(jsonPath("$.role").value("CANDIDATE"));
+    }
+
+    @Test
+    void changePasswordRequiresAuthValidatesInputAndRotatesSession() throws Exception {
+        mockMvc.perform(post("/auth/change-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ChangePasswordRequest("OldPass123!", "NewStrongPass123!"))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+
+        UUID userId = UUID.randomUUID();
+        User entity = new User();
+        entity.setId(userId);
+        entity.setEmail("admin@example.com");
+        entity.setFullName("Admin");
+        entity.setPasswordHash("hash");
+        entity.setRole(Role.ADMIN);
+        entity.setEnabled(true);
+        entity.setEmailVerified(true);
+        entity.setMustChangePassword(true);
+
+        when(jwtService.parseAccessToken("admin.jwt"))
+                .thenReturn(new JwtService.JwtClaims(userId, "admin@example.com", Role.ADMIN));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(entity));
+
+        mockMvc.perform(post("/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"\",\"newPassword\":\"short\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.currentPassword").isNotEmpty())
+                .andExpect(jsonPath("$.fieldErrors.newPassword").isNotEmpty());
+
+        UserResponse updated = new UserResponse(
+                userId, "admin@example.com", "Admin", Role.ADMIN, true, true, false, Instant.now());
+        when(authService.changePassword(any(), any(ChangePasswordRequest.class)))
+                .thenReturn(new AuthService.AuthResult(
+                        new AuthResponse("rotated-jwt", "Bearer", 900L, updated), "rotated-refresh"));
+
+        mockMvc.perform(post("/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ChangePasswordRequest("OldPass123!", "NewStrongPass123!"))))
+                .andExpect(status().isOk())
+                .andExpect(header().string(
+                        HttpHeaders.SET_COOKIE, containsString("stackup_refresh_token=rotated-refresh")))
+                .andExpect(jsonPath("$.accessToken").value("rotated-jwt"))
+                .andExpect(jsonPath("$.user.mustChangePassword").value(false));
     }
 }

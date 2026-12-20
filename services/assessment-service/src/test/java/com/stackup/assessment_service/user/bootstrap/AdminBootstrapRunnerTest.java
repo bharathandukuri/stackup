@@ -43,38 +43,49 @@ class AdminBootstrapRunnerTest {
     }
 
     @Test
-    void skipsWhenAdminAlreadyExists() {
+    void skipsWhenAnyAdminAlreadyExistsOrEmailExists() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 properties(new AuthProperties.BootstrapAdmin("admin@example.com", "secret", "Admin")),
                 userRepository,
                 passwordEncoder);
+        when(userRepository.existsByRole(Role.ADMIN)).thenReturn(true);
+
+        runner.run(new DefaultApplicationArguments());
+
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(passwordEncoder);
+
+        when(userRepository.existsByRole(Role.ADMIN)).thenReturn(false);
         when(userRepository.existsByEmailIgnoreCase("admin@example.com")).thenReturn(true);
 
         runner.run(new DefaultApplicationArguments());
 
-        verify(userRepository, never()).save(any());
+        verify(userRepository, never()).saveAndFlush(any());
         verifyNoInteractions(passwordEncoder);
     }
 
     @Test
-    void createsAdminWithNormalizedEmailAndDefaultFullNameWhenConfigured() {
+    void createsAdminWithNormalizedEmailDefaultFullNameAndMustChangePasswordWhenConfigured() {
         AdminBootstrapRunner runner = new AdminBootstrapRunner(
                 properties(new AuthProperties.BootstrapAdmin("  Admin@Example.com ", "Secret123!", "  ")),
                 userRepository,
                 passwordEncoder);
+        when(userRepository.existsByRole(Role.ADMIN)).thenReturn(false);
         when(userRepository.existsByEmailIgnoreCase("admin@example.com")).thenReturn(false);
         when(passwordEncoder.encode("Secret123!")).thenReturn("encoded-pass");
 
         runner.run(new DefaultApplicationArguments());
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(captor.capture());
+        verify(userRepository).saveAndFlush(captor.capture());
         User created = captor.getValue();
         assertThat(created.getEmail()).isEqualTo("admin@example.com");
         assertThat(created.getPasswordHash()).isEqualTo("encoded-pass");
         assertThat(created.getFullName()).isEqualTo("Platform Admin");
         assertThat(created.getRole()).isEqualTo(Role.ADMIN);
         assertThat(created.isEnabled()).isTrue();
+        assertThat(created.isEmailVerified()).isTrue();
+        assertThat(created.isMustChangePassword()).isTrue();
     }
 
     private AuthProperties properties(AuthProperties.BootstrapAdmin bootstrapAdmin) {

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Link, Navigate, createFileRoute } from "@tanstack/react-router"
+import { Link, createFileRoute } from "@tanstack/react-router"
 import {
   AlertCircleIcon,
   ArrowRightIcon,
@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/card"
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
-import { useAuth } from "@/features/auth/context/auth-context"
 import { useResetPasswordMutation } from "@/features/auth/hooks/use-auth-queries"
 import {
   resetPasswordSchema,
@@ -32,11 +31,14 @@ import {
   parseApiError,
 } from "@/lib/api-error"
 import { notify } from "@/lib/notify"
+import { redirectIfAuthenticatedBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/reset-password")({
   validateSearch: (search: Record<string, unknown>) => ({
     token: typeof search.token === "string" ? search.token : "",
   }),
+  beforeLoad: ({ context }) =>
+    redirectIfAuthenticatedBeforeLoad(context.queryClient),
   component: ResetPasswordPage,
 })
 
@@ -47,7 +49,6 @@ const DEFAULT_VALUES: ResetPasswordFormValues = {
 
 function ResetPasswordPage() {
   const { token } = Route.useSearch()
-  const { isAuthenticated } = useAuth()
   const resetMutation = useResetPasswordMutation()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isResetComplete, setIsResetComplete] = useState(false)
@@ -97,10 +98,6 @@ function ResetPasswordPage() {
       }
     },
   })
-
-  if (isAuthenticated) {
-    return <Navigate to="/" replace />
-  }
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
