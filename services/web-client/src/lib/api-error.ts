@@ -1,0 +1,125 @@
+import axios from "axios"
+
+export const API_ERROR_CODES = {
+  VALIDATION_ERROR: "VALIDATION_ERROR",
+  EMAIL_ALREADY_EXISTS: "EMAIL_ALREADY_EXISTS",
+  INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
+  ACCOUNT_DISABLED: "ACCOUNT_DISABLED",
+  INVALID_REFRESH_TOKEN: "INVALID_REFRESH_TOKEN",
+  AUTHENTICATION_REQUIRED: "AUTHENTICATION_REQUIRED",
+  ACCESS_DENIED: "ACCESS_DENIED",
+  RESOURCE_NOT_FOUND: "RESOURCE_NOT_FOUND",
+  BAD_REQUEST: "BAD_REQUEST",
+} as const
+
+export type ApiErrorCode =
+  (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES]
+
+export interface ApiErrorPayload {
+  status: number
+  error: string
+  code?: ApiErrorCode | string
+  message: string
+  path: string
+  timestamp: string
+  fieldErrors?: Record<string, string>
+}
+
+export interface ParsedApiError {
+  status?: number
+  code?: ApiErrorCode | string
+  message: string
+  fieldErrors?: Record<string, string>
+  isUnauthorized: boolean
+  isNetworkError: boolean
+}
+
+function getFallbackMessageForCode(
+  code?: ApiErrorCode | string,
+): string | undefined {
+  switch (code) {
+    case API_ERROR_CODES.VALIDATION_ERROR:
+      return "Please check the highlighted fields."
+    case API_ERROR_CODES.EMAIL_ALREADY_EXISTS:
+      return "An account with this email already exists."
+    case API_ERROR_CODES.INVALID_CREDENTIALS:
+      return "Invalid email or password."
+    case API_ERROR_CODES.ACCOUNT_DISABLED:
+      return "This account has been disabled."
+    case API_ERROR_CODES.INVALID_REFRESH_TOKEN:
+    case API_ERROR_CODES.AUTHENTICATION_REQUIRED:
+      return "Your session has expired. Please sign in again."
+    case API_ERROR_CODES.ACCESS_DENIED:
+      return "You do not have permission to perform this action."
+    case API_ERROR_CODES.RESOURCE_NOT_FOUND:
+      return "The requested resource was not found."
+    case API_ERROR_CODES.BAD_REQUEST:
+      return "Invalid request."
+    default:
+      return undefined
+  }
+}
+
+export function parseApiError(error: unknown): ParsedApiError {
+  if (axios.isAxiosError<ApiErrorPayload>(error)) {
+    const status = error.response?.status
+    const payload = error.response?.data
+    const code = payload?.code
+    const isNetworkError = !error.response
+
+    const isUnauthorized =
+      status === 401 ||
+      code === API_ERROR_CODES.INVALID_REFRESH_TOKEN ||
+      code === API_ERROR_CODES.AUTHENTICATION_REQUIRED
+
+    const message =
+      payload?.message ||
+      getFallbackMessageForCode(code) ||
+      (isNetworkError
+        ? "Unable to reach the server. Please check your connection."
+        : "Request failed. Please try again.")
+
+    return {
+      status,
+      code,
+      message,
+      fieldErrors: payload?.fieldErrors,
+      isUnauthorized,
+      isNetworkError,
+    }
+  }
+
+  if (error instanceof Error) {
+    return {
+      message: error.message,
+      isUnauthorized: false,
+      isNetworkError: false,
+    }
+  }
+
+  return {
+    message: "An unexpected error occurred.",
+    isUnauthorized: false,
+    isNetworkError: false,
+  }
+}
+
+export function isApiErrorCode(
+  error: unknown,
+  code: ApiErrorCode,
+): boolean {
+  return parseApiError(error).code === code
+}
+
+export function extractApiErrorMessage(error: unknown): string {
+  const parsed = parseApiError(error)
+
+  if (parsed.code === API_ERROR_CODES.VALIDATION_ERROR && parsed.fieldErrors) {
+    const firstFieldError = Object.values(parsed.fieldErrors)[0]
+    if (firstFieldError) {
+      return firstFieldError
+    }
+  }
+
+  return parsed.message
+}

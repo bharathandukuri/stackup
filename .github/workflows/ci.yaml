@@ -190,6 +190,7 @@ jobs:
           DATABASE_USERNAME: ci_user
           DATABASE_PASSWORD: ci_password
           REDIS_PASSWORD: ci_password
+          JWT_SECRET: ci-jwt-secret-validation-placeholder-32-bytes
         run: docker compose -f compose.prod.yaml config -q
 
   ci-status:

@@ -1,0 +1,41 @@
+import { z } from "zod"
+
+export const loginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email is required")
+    .email("Email must be valid"),
+  password: z
+    .string()
+    .refine((value) => value.trim().length > 0, "Password is required"),
+})
+
+export type LoginFormValues = z.infer<typeof loginSchema>
+
+export const registerSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(1, "Full name is required")
+      .max(120, "Full name must be at most 120 characters"),
+    email: z
+      .string()
+      .trim()
+      .min(1, "Email is required")
+      .max(255, "Email must be at most 255 characters")
+      .email("Email must be valid"),
+    password: z
+      .string()
+      .refine((value) => value.trim().length > 0, "Password is required")
+      .min(8, "Password must be between 8 and 72 characters")
+      .max(72, "Password must be between 8 and 72 characters"),
+    confirmPassword: z.string().min(1, "Please confirm your password"),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  })
+
+export type RegisterFormValues = z.infer<typeof registerSchema>
