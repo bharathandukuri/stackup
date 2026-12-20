@@ -1,0 +1,10 @@
+Hi [(${fullName})],
+
+Please confirm this email address belongs to your [(${appName})] account by visiting:
+[(${verificationUrl})]
+
+This verification link expires in [(${expiresInMinutes})] minutes.
+If you did not create a [(${appName})] account, you can safely ignore this email.
+
+--
+[(${appName})] ([(${baseUrl})])

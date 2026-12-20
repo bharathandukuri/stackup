@@ -1,0 +1,62 @@
+version: "3"
+
+vars:
+  MAILPIT_COMPOSE: 'docker compose -f "{{.TASKFILE_DIR}}/compose.yaml"'
+  MAILPIT_IMAGE: '{{.MAILPIT_IMAGE | default "ghcr.io/axllent/mailpit:v1.35.1"}}'
+  SMTP_PORT: '{{.SMTP_PORT | default "1025"}}'
+  MAILPIT_UI_PORT: '{{.MAILPIT_UI_PORT | default "8025"}}'
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --taskfile "{{.TASKFILE}}" --list
+
+  start:
+    desc: Start Mailpit and wait until healthy
+    aliases: [up]
+    silent: true
+    env: &mailpit_env
+      MAILPIT_IMAGE: "{{.MAILPIT_IMAGE}}"
+      SMTP_PORT: "{{.SMTP_PORT}}"
+      MAILPIT_UI_PORT: "{{.MAILPIT_UI_PORT}}"
+    cmds:
+      - "{{.MAILPIT_COMPOSE}} up -d --wait"
+      - 'echo "Mailpit SMTP ready at localhost:{{.SMTP_PORT}} (UI: http://localhost:{{.MAILPIT_UI_PORT}})"'
+
+  stop:
+    desc: Stop Mailpit (preserves container)
+    env: *mailpit_env
+    cmds:
+      - "{{.MAILPIT_COMPOSE}} stop"
+
+  restart:
+    desc: Restart Mailpit and wait until healthy
+    cmds:
+      - task: stop
+      - task: start
+
+  down:
+    desc: Stop and remove Mailpit container and network
+    env: *mailpit_env
+    cmds:
+      - "{{.MAILPIT_COMPOSE}} down"
+
+  status:
+    desc: Show Mailpit container status
+    env: *mailpit_env
+    cmds:
+      - "{{.MAILPIT_COMPOSE}} ps -a"
+
+  logs:
+    desc: Follow Mailpit logs (pass extra flags after --, e.g. task logs -- --tail 50)
+    env: *mailpit_env
+    cmds:
+      - '{{.MAILPIT_COMPOSE}} logs -f {{.CLI_ARGS | default "--tail 100"}}'
+
+  clean:
+    desc: Stop and remove Mailpit container, network, and volumes
+    aliases: [destroy]
+    env: *mailpit_env
+    cmds:
+      - "{{.MAILPIT_COMPOSE}} down -v"

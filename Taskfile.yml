@@ -14,6 +14,9 @@ includes:
   redis:
     taskfile: ./services/redis-database/Taskfile.yaml
     dir: ./services/redis-database
+  mailpit:
+    taskfile: ./services/mailpit/Taskfile.yaml
+    dir: ./services/mailpit
   assessment-service:
     taskfile: ./services/assessment-service/Taskfile.yaml
     dir: ./services/assessment-service

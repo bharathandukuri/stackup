@@ -4,6 +4,8 @@ import com.stackup.assessment_service.security.JwtAuthenticationFilter;
 import com.stackup.assessment_service.security.SecurityErrorHandler;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -23,12 +25,15 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final SecurityErrorHandler securityErrorHandler;
+    private final Environment environment;
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
-            SecurityErrorHandler securityErrorHandler) {
+            SecurityErrorHandler securityErrorHandler,
+            Environment environment) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.securityErrorHandler = securityErrorHandler;
+        this.environment = environment;
     }
 
     @Bean
@@ -51,11 +56,15 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(securityErrorHandler)
                         .accessDeniedHandler(securityErrorHandler))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/health", "/actuator/health", "/actuator/health/**", "/error").permitAll()
-                        .requestMatchers("/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
-                        .requestMatchers("/users/**").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers("/health", "/actuator/health", "/actuator/health/**", "/error").permitAll();
+                    auth.requestMatchers("/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll();
+                    if (environment.acceptsProfiles(Profiles.of("dev"))) {
+                        auth.requestMatchers("/dev/mail/**").permitAll();
+                    }
+                    auth.requestMatchers("/users/**").hasRole("ADMIN");
+                    auth.anyRequest().authenticated();
+                })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

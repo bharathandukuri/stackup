@@ -11,6 +11,16 @@ vars:
   REDIS_PASSWORD: '{{.REDIS_PASSWORD | default ""}}'
   REDIS_DATABASE: '{{.REDIS_DATABASE | default "0"}}'
   CORS_ALLOWED_ORIGIN: '{{.CORS_ALLOWED_ORIGIN | default "http://localhost:5173"}}'
+  SMTP_HOST: '{{.SMTP_HOST | default "localhost"}}'
+  SMTP_PORT: '{{.SMTP_PORT | default "1025"}}'
+  SMTP_USERNAME: '{{.SMTP_USERNAME | default ""}}'
+  SMTP_PASSWORD: '{{.SMTP_PASSWORD | default ""}}'
+  SMTP_AUTH: '{{.SMTP_AUTH | default "false"}}'
+  SMTP_STARTTLS: '{{.SMTP_STARTTLS | default "false"}}'
+  MAIL_ENABLED: '{{.MAIL_ENABLED | default "true"}}'
+  MAIL_FROM_ADDRESS: '{{.MAIL_FROM_ADDRESS | default "no-reply@stackup.local"}}'
+  MAIL_FROM_NAME: '{{.MAIL_FROM_NAME | default "StackUp"}}'
+  MAIL_BASE_URL: '{{.MAIL_BASE_URL | default "http://localhost:5173"}}'
 
 tasks:
   default:
@@ -45,6 +55,16 @@ tasks:
       REDIS_PASSWORD: "{{.REDIS_PASSWORD}}"
       REDIS_DATABASE: "{{.REDIS_DATABASE}}"
       CORS_ALLOWED_ORIGIN: "{{.CORS_ALLOWED_ORIGIN}}"
+      SMTP_HOST: "{{.SMTP_HOST}}"
+      SMTP_PORT: "{{.SMTP_PORT}}"
+      SMTP_USERNAME: "{{.SMTP_USERNAME}}"
+      SMTP_PASSWORD: "{{.SMTP_PASSWORD}}"
+      SMTP_AUTH: "{{.SMTP_AUTH}}"
+      SMTP_STARTTLS: "{{.SMTP_STARTTLS}}"
+      MAIL_ENABLED: "{{.MAIL_ENABLED}}"
+      MAIL_FROM_ADDRESS: "{{.MAIL_FROM_ADDRESS}}"
+      MAIL_FROM_NAME: "{{.MAIL_FROM_NAME}}"
+      MAIL_BASE_URL: "{{.MAIL_BASE_URL}}"
     cmds:
       - ./mvnw spring-boot:run {{.CLI_ARGS}}
 

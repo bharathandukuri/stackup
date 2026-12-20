@@ -19,7 +19,8 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Evaluates sliding-window and token-bucket rate limit rules atomically in Redis
+ * Evaluates sliding-window and token-bucket rate limit rules atomically in
+ * Redis
  * using {@code redis.call('TIME')} and records Micrometer counters.
  */
 @Service
@@ -126,8 +127,7 @@ public class RateLimitService {
                 METRIC_REDIS_ERRORS,
                 "rule", ruleName,
                 "algorithm", algorithm,
-                "fail_mode", failClosed ? "fail_closed" : "fail_open"
-        ).increment();
+                "fail_mode", failClosed ? "fail_closed" : "fail_open").increment();
     }
 
     private long toLong(Object value) {
