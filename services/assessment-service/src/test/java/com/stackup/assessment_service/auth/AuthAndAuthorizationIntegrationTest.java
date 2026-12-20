@@ -14,12 +14,14 @@ import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,20 +54,23 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
                 "password", "StrongPass123!",
                 "fullName", "Ada Lovelace"));
 
-        MvcResult registerResult = mockMvc.perform(post("/auth/register")
+        mockMvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerBody))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
                 .andExpect(jsonPath("$.user.email").value("candidate@example.com"))
                 .andExpect(jsonPath("$.user.role").value("CANDIDATE"))
-                .andReturn();
+                .andExpect(jsonPath("$.user.emailVerified").value(false));
 
-        String accessToken = extractField(registerResult, "accessToken");
-        String refreshCookie = registerResult.getResponse().getHeader(HttpHeaders.SET_COOKIE);
-        assertThat(refreshCookie).contains("stackup_refresh_token=").contains("HttpOnly");
-        String initialRefreshValue = extractCookieValue(refreshCookie);
+        // Login before verification returns 403 EMAIL_NOT_VERIFIED
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "candidate@example.com",
+                                "password", "StrongPass123!"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
 
         // Duplicate registration (different casing) returns 409 Conflict with EMAIL_ALREADY_EXISTS
         mockMvc.perform(post("/auth/register")
@@ -73,6 +78,17 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
                         .content(registerBody))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+
+        User registered = userRepository.findByEmailIgnoreCase("candidate@example.com").orElseThrow();
+        registered.setEmailVerified(true);
+        registered.setEmailVerifiedAt(Instant.now());
+        userRepository.save(registered);
+
+        MvcResult loginResult = login("candidate@example.com", "StrongPass123!");
+        String accessToken = extractField(loginResult, "accessToken");
+        String refreshCookie = loginResult.getResponse().getHeader(HttpHeaders.SET_COOKIE);
+        assertThat(refreshCookie).contains("stackup_refresh_token=").contains("HttpOnly");
+        String initialRefreshValue = extractCookieValue(refreshCookie);
 
         // /auth/me fails without Bearer token (AUTHENTICATION_REQUIRED), succeeds with Bearer token
         mockMvc.perform(get("/auth/me"))
@@ -230,6 +246,8 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
         user.setFullName(fullName);
         user.setRole(role);
         user.setEnabled(true);
+        user.setEmailVerified(true);
+        user.setEmailVerifiedAt(Instant.now());
         return userRepository.save(user);
     }
 

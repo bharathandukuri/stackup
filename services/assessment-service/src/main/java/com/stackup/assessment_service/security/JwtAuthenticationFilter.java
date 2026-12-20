@@ -45,7 +45,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 try {
                     JwtService.JwtClaims claims = jwtService.parseAccessToken(token);
                     userRepository.findById(claims.userId())
-                            .filter(user -> user.isEnabled())
+                            .filter(user -> user.isEnabled() && user.isEmailVerified())
                             .ifPresent(user -> {
                                 UserPrincipal principal = new UserPrincipal(user);
                                 var authentication = new UsernamePasswordAuthenticationToken(

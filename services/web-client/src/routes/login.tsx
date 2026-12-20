@@ -1,6 +1,12 @@
 import { useState } from "react"
-import { Navigate, createFileRoute, useNavigate } from "@tanstack/react-router"
-import { AlertCircleIcon, LockKeyholeIcon, LogInIcon, MailIcon } from "lucide-react"
+import { Link, Navigate, createFileRoute, useNavigate } from "@tanstack/react-router"
+import {
+  AlertCircleIcon,
+  LockKeyholeIcon,
+  LogInIcon,
+  MailIcon,
+  MailWarningIcon,
+} from "lucide-react"
 import { BrandMark } from "@/components/brand/brand"
 import { useAppForm } from "@/components/form"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -13,6 +19,7 @@ import {
 } from "@/components/ui/card"
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
+import { ResendVerificationAction } from "@/features/auth/components/resend-verification-action"
 import { useAuth } from "@/features/auth/context/auth-context"
 import {
   loginSchema,
@@ -23,6 +30,7 @@ import {
   formatRateLimitMessage,
   parseApiError,
 } from "@/lib/api-error"
+import { notify } from "@/lib/notify"
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
@@ -37,6 +45,7 @@ function LoginPage() {
   const navigate = useNavigate()
   const { isAuthenticated, login } = useAuth()
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
 
   const form = useAppForm({
     defaultValues: DEFAULT_VALUES,
@@ -47,10 +56,15 @@ function LoginPage() {
     },
     onSubmit: async ({ value }) => {
       setSubmitError(null)
+      setUnverifiedEmail(null)
+      const trimmedEmail = value.email.trim()
       try {
         await login({
-          email: value.email.trim(),
+          email: trimmedEmail,
           password: value.password,
+        })
+        notify.success("Welcome back", {
+          description: "Signed in to your account.",
         })
         await navigate({ to: "/", replace: true })
       } catch (error) {
@@ -67,6 +81,11 @@ function LoginPage() {
               }))
             }
           }
+          return
+        }
+
+        if (parsed.code === API_ERROR_CODES.EMAIL_NOT_VERIFIED) {
+          setUnverifiedEmail(trimmedEmail)
           return
         }
 
@@ -158,18 +177,47 @@ function LoginPage() {
                           autoComplete="current-password"
                           startAddon={<LockKeyholeIcon />}
                           labelAction={
-                            <a
-                              href="#"
+                            <Link
+                              to="/forgot-password"
                               className="text-xs font-medium text-primary underline-offset-4 hover:underline"
                             >
                               Forgot password?
-                            </a>
+                            </Link>
                           }
                         />
                       )}
                     </form.AppField>
                   </FieldGroup>
                 </FieldSet>
+
+                {unverifiedEmail && (
+                  <div
+                    role="status"
+                    className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-4 text-left"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <MailWarningIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium leading-none text-foreground">
+                          Verify your email to sign in
+                        </p>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          Confirm{" "}
+                          <span className="font-medium text-foreground">
+                            {unverifiedEmail}
+                          </span>{" "}
+                          with the link we sent before logging in.
+                        </p>
+                      </div>
+                    </div>
+
+                    <ResendVerificationAction
+                      email={unverifiedEmail}
+                      size="sm"
+                      className="w-full"
+                    />
+                  </div>
+                )}
 
                 {submitError && (
                   <Alert variant="destructive">

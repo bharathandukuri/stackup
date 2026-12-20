@@ -12,6 +12,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Locale;
 
 @Component
@@ -54,6 +55,8 @@ public class AdminBootstrapRunner implements ApplicationRunner {
                         : "Platform Admin");
         admin.setRole(Role.ADMIN);
         admin.setEnabled(true);
+        admin.setEmailVerified(true);
+        admin.setEmailVerifiedAt(Instant.now());
 
         userRepository.save(admin);
         log.info("Bootstrapped initial ADMIN user: {}", normalizedEmail);

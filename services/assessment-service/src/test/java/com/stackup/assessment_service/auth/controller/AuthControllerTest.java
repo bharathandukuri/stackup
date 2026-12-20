@@ -1,8 +1,15 @@
 package com.stackup.assessment_service.auth.controller;
 
 import com.stackup.assessment_service.auth.dto.AuthResponse;
+import com.stackup.assessment_service.auth.dto.ForgotPasswordRequest;
 import com.stackup.assessment_service.auth.dto.LoginRequest;
 import com.stackup.assessment_service.auth.dto.RegisterRequest;
+import com.stackup.assessment_service.auth.dto.RegisterResponse;
+import com.stackup.assessment_service.auth.dto.ResendVerificationRequest;
+import com.stackup.assessment_service.auth.dto.ResetPasswordRequest;
+import com.stackup.assessment_service.auth.dto.VerifyEmailRequest;
+import com.stackup.assessment_service.auth.exception.EmailNotVerifiedException;
+import com.stackup.assessment_service.auth.exception.InvalidActionTokenException;
 import com.stackup.assessment_service.auth.exception.InvalidRefreshTokenException;
 import com.stackup.assessment_service.auth.service.AuthService;
 import com.stackup.assessment_service.auth.service.JwtService;
@@ -38,6 +45,8 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -94,23 +103,22 @@ class AuthControllerTest {
     }
 
     @Test
-    void registerReturnsCreatedWithCookieAndBody() throws Exception {
+    void registerReturnsCreatedWithoutSessionTokens() throws Exception {
         UUID userId = UUID.randomUUID();
         UserResponse user = new UserResponse(
-                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, Instant.now());
-        AuthResponse auth = new AuthResponse("jwt-token", "Bearer", 900L, user);
+                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, false, Instant.now());
         when(authService.register(any(RegisterRequest.class)))
-                .thenReturn(new AuthService.AuthResult(auth, "refresh-123"));
+                .thenReturn(new RegisterResponse("Please verify your email.", user));
 
         mockMvc.perform(post("/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new RegisterRequest("alice@example.com", "StrongPass123!", "Alice"))))
                 .andExpect(status().isCreated())
-                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("stackup_refresh_token=refresh-123")))
-                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("HttpOnly")))
-                .andExpect(jsonPath("$.accessToken").value("jwt-token"))
-                .andExpect(jsonPath("$.user.role").value("CANDIDATE"));
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                .andExpect(jsonPath("$.message").value("Please verify your email."))
+                .andExpect(jsonPath("$.user.email").value("alice@example.com"))
+                .andExpect(jsonPath("$.user.emailVerified").value(false));
     }
 
     @Test
@@ -148,7 +156,7 @@ class AuthControllerTest {
     void loginReturnsOkWithCookieAndBody() throws Exception {
         UUID userId = UUID.randomUUID();
         UserResponse user = new UserResponse(
-                userId, "bob@example.com", "Bob", Role.CREATOR, true, Instant.now());
+                userId, "bob@example.com", "Bob", Role.CREATOR, true, true, Instant.now());
         when(authService.login(any(LoginRequest.class)))
                 .thenReturn(new AuthService.AuthResult(
                         new AuthResponse("access-jwt", "Bearer", 900L, user), "refresh-abc"));
@@ -162,32 +170,82 @@ class AuthControllerTest {
     }
 
     @Test
-    void loginReturnsInvalidCredentialsErrorCode() throws Exception {
-        when(authService.login(any())).thenThrow(new BadCredentialsException("Bad credentials"));
+    void loginReturnsErrorCodesForBadCredentialsDisabledAndUnverified() throws Exception {
+        doThrow(new BadCredentialsException("Bad credentials")).when(authService).login(any());
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new LoginRequest("bob@example.com", "Wrong!"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
-    }
 
-    @Test
-    void loginReturnsAccountDisabledErrorCode() throws Exception {
-        when(authService.login(any())).thenThrow(new DisabledException("Disabled"));
+        doThrow(new DisabledException("Disabled")).when(authService).login(any());
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new LoginRequest("bob@example.com", "Pass1234!"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("ACCOUNT_DISABLED"));
+
+        doThrow(new EmailNotVerifiedException("Please verify your email address before signing in"))
+                .when(authService).login(any());
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LoginRequest("bob@example.com", "Pass1234!"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+    }
+
+    @Test
+    void verificationAndPasswordResetEndpointsValidateAndHandleTokenErrors() throws Exception {
+        doNothing().when(authService).verifyEmail("good-verify");
+        mockMvc.perform(post("/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new VerifyEmailRequest("good-verify"))))
+                .andExpect(status().isNoContent());
+
+        doThrow(new InvalidActionTokenException("Verification link is invalid or has expired"))
+                .when(authService).verifyEmail("bad-verify");
+        mockMvc.perform(post("/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new VerifyEmailRequest("bad-verify"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ACTION_TOKEN"));
+
+        mockMvc.perform(post("/auth/resend-verification")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResendVerificationRequest("a@b.com"))))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.message").isNotEmpty());
+        verify(authService).resendVerification("a@b.com");
+
+        mockMvc.perform(post("/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ForgotPasswordRequest("a@b.com"))))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.message").isNotEmpty());
+        verify(authService).forgotPassword("a@b.com");
+
+        mockMvc.perform(post("/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResetPasswordRequest("tok", "short"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.newPassword").isNotEmpty());
+
+        doNothing().when(authService).resetPassword(any(ResetPasswordRequest.class));
+        mockMvc.perform(post("/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResetPasswordRequest("tok", "NewStrongPass123!"))))
+                .andExpect(status().isNoContent());
     }
 
     @Test
     void refreshAndLogoutHandleCookiesAndErrors() throws Exception {
         UUID userId = UUID.randomUUID();
         UserResponse user = new UserResponse(
-                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, Instant.now());
+                userId, "alice@example.com", "Alice", Role.CANDIDATE, true, true, Instant.now());
         when(authService.refresh("cookie-val"))
                 .thenReturn(new AuthService.AuthResult(
                         new AuthResponse("fresh-jwt", "Bearer", 900L, user), "next-refresh"));
@@ -225,6 +283,7 @@ class AuthControllerTest {
         entity.setPasswordHash("hash");
         entity.setRole(Role.CANDIDATE);
         entity.setEnabled(true);
+        entity.setEmailVerified(true);
 
         when(jwtService.parseAccessToken("good.jwt"))
                 .thenReturn(new JwtService.JwtClaims(userId, "me@example.com", Role.CANDIDATE));
@@ -235,6 +294,7 @@ class AuthControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer good.jwt"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("me@example.com"))
+                .andExpect(jsonPath("$.emailVerified").value(true))
                 .andExpect(jsonPath("$.role").value("CANDIDATE"));
     }
 }

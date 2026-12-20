@@ -5,7 +5,9 @@ export const API_ERROR_CODES = {
   EMAIL_ALREADY_EXISTS: "EMAIL_ALREADY_EXISTS",
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
   ACCOUNT_DISABLED: "ACCOUNT_DISABLED",
+  EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
   INVALID_REFRESH_TOKEN: "INVALID_REFRESH_TOKEN",
+  INVALID_ACTION_TOKEN: "INVALID_ACTION_TOKEN",
   AUTHENTICATION_REQUIRED: "AUTHENTICATION_REQUIRED",
   ACCESS_DENIED: "ACCESS_DENIED",
   RESOURCE_NOT_FOUND: "RESOURCE_NOT_FOUND",
@@ -49,6 +51,10 @@ function getFallbackMessageForCode(
       return "Invalid email or password."
     case API_ERROR_CODES.ACCOUNT_DISABLED:
       return "This account has been disabled."
+    case API_ERROR_CODES.EMAIL_NOT_VERIFIED:
+      return "Please verify your email address before signing in."
+    case API_ERROR_CODES.INVALID_ACTION_TOKEN:
+      return "This link is invalid or has expired."
     case API_ERROR_CODES.INVALID_REFRESH_TOKEN:
     case API_ERROR_CODES.AUTHENTICATION_REQUIRED:
       return "Your session has expired. Please sign in again."

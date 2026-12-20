@@ -5,9 +5,15 @@ interface AuthFooterProps {
   prompt: string
   actionLabel: string
   actionTo: "/login" | "/register"
+  showLegal?: boolean
 }
 
-export function AuthFooter({ prompt, actionLabel, actionTo }: AuthFooterProps) {
+export function AuthFooter({
+  prompt,
+  actionLabel,
+  actionTo,
+  showLegal = false,
+}: AuthFooterProps) {
   return (
     <div className="space-y-4 text-center">
       <p className="text-sm text-muted-foreground">
@@ -20,25 +26,29 @@ export function AuthFooter({ prompt, actionLabel, actionTo }: AuthFooterProps) {
         </Link>
       </p>
 
-      <Separator className="bg-border/60" />
+      {showLegal && (
+        <>
+          <Separator className="bg-border/60" />
 
-      <p className="px-2 text-xs leading-relaxed text-muted-foreground/75">
-        By continuing, you agree to our{" "}
-        <Link
-          to="/terms"
-          className="text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
-        >
-          Terms of Service
-        </Link>{" "}
-        and{" "}
-        <Link
-          to="/privacy"
-          className="text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
-        >
-          Privacy Policy
-        </Link>
-        .
-      </p>
+          <p className="px-2 text-xs leading-relaxed text-muted-foreground/75">
+            By creating an account, you agree to our{" "}
+            <Link
+              to="/terms"
+              className="text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+            >
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link
+              to="/privacy"
+              className="text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+            >
+              Privacy Policy
+            </Link>
+            .
+          </p>
+        </>
+      )}
     </div>
   )
 }

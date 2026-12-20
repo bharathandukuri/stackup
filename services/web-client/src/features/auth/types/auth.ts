@@ -6,6 +6,7 @@ export interface User {
   fullName: string
   role: Role
   enabled: boolean
+  emailVerified: boolean
   createdAt: string
 }
 
@@ -14,6 +15,15 @@ export interface AuthResponse {
   tokenType: string
   expiresIn: number
   user: User
+}
+
+export interface RegisterResponse {
+  message: string
+  user: User
+}
+
+export interface MessageResponse {
+  message: string
 }
 
 export interface LoginInput {
@@ -25,4 +35,21 @@ export interface RegisterInput {
   email: string
   password: string
   fullName: string
+}
+
+export interface VerifyEmailInput {
+  token: string
+}
+
+export interface ResendVerificationInput {
+  email: string
+}
+
+export interface ForgotPasswordInput {
+  email: string
+}
+
+export interface ResetPasswordInput {
+  token: string
+  newPassword: string
 }

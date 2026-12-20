@@ -4,11 +4,15 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import {
+  forgotPasswordApi,
   getMeApi,
   loginApi,
   logoutApi,
   refreshApi,
   registerApi,
+  resendVerificationApi,
+  resetPasswordApi,
+  verifyEmailApi,
 } from "@/features/auth/api/auth-api"
 import type { AuthResponse, User } from "@/features/auth/types/auth"
 import { parseApiError } from "@/lib/api-error"
@@ -87,14 +91,32 @@ export function useLoginMutation() {
 }
 
 export function useRegisterMutation() {
-  const queryClient = useQueryClient()
-
   return useMutation({
-    mutationFn: async (input: Parameters<typeof registerApi>[0]) => {
-      const res = await registerApi(input)
-      syncAuthenticatedSession(queryClient, res)
-      return res
-    },
+    mutationFn: registerApi,
+  })
+}
+
+export function useVerifyEmailMutation() {
+  return useMutation({
+    mutationFn: verifyEmailApi,
+  })
+}
+
+export function useResendVerificationMutation() {
+  return useMutation({
+    mutationFn: resendVerificationApi,
+  })
+}
+
+export function useForgotPasswordMutation() {
+  return useMutation({
+    mutationFn: forgotPasswordApi,
+  })
+}
+
+export function useResetPasswordMutation() {
+  return useMutation({
+    mutationFn: resetPasswordApi,
   })
 }
 

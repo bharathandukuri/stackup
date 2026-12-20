@@ -115,6 +115,7 @@ class RateLimitIntegrationTest {
         user.setPasswordHash("hashed");
         user.setRole(Role.CANDIDATE);
         user.setEnabled(true);
+        user.setEmailVerified(true);
         User saved = userRepository.save(user);
         String accessToken = jwtService.generateAccessToken(saved);
 

@@ -1,8 +1,14 @@
 package com.stackup.assessment_service.auth.controller;
 
 import com.stackup.assessment_service.auth.dto.AuthResponse;
+import com.stackup.assessment_service.auth.dto.ForgotPasswordRequest;
 import com.stackup.assessment_service.auth.dto.LoginRequest;
+import com.stackup.assessment_service.auth.dto.MessageResponse;
 import com.stackup.assessment_service.auth.dto.RegisterRequest;
+import com.stackup.assessment_service.auth.dto.RegisterResponse;
+import com.stackup.assessment_service.auth.dto.ResendVerificationRequest;
+import com.stackup.assessment_service.auth.dto.ResetPasswordRequest;
+import com.stackup.assessment_service.auth.dto.VerifyEmailRequest;
 import com.stackup.assessment_service.auth.service.AuthService;
 import com.stackup.assessment_service.auth.service.RefreshCookieService;
 import com.stackup.assessment_service.common.ratelimit.annotation.RateLimit;
@@ -50,12 +56,8 @@ public class AuthController {
             unit = ChronoUnit.MINUTES,
             failMode = RateLimitFailMode.FAIL_CLOSED,
             keyResolver = IpKeyResolver.class)
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
-        AuthService.AuthResult result = authService.register(request);
-        ResponseCookie cookie = refreshCookieService.buildRefreshCookie(result.refreshToken());
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(result.response());
+    public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
     }
 
     @PostMapping("/login")
@@ -81,6 +83,81 @@ public class AuthController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
                 .body(result.response());
+    }
+
+    @PostMapping("/verify-email")
+    @RateLimit(
+            name = "auth-verify-email",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 10,
+            window = 15,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = IpKeyResolver.class)
+    public ResponseEntity<Void> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+        authService.verifyEmail(request.token());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/resend-verification")
+    @RateLimit(
+            name = "auth-resend-verification-email",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 3,
+            window = 15,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = NormalizedLoginEmailKeyResolver.class)
+    @RateLimit(
+            name = "auth-resend-verification-ip",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 5,
+            window = 15,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = IpKeyResolver.class)
+    public ResponseEntity<MessageResponse> resendVerification(
+            @Valid @RequestBody ResendVerificationRequest request) {
+        authService.resendVerification(request.email());
+        return ResponseEntity.accepted().body(new MessageResponse(
+                "If an unverified account exists for that email, a verification link has been sent."));
+    }
+
+    @PostMapping("/forgot-password")
+    @RateLimit(
+            name = "auth-forgot-password-email",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 3,
+            window = 15,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = NormalizedLoginEmailKeyResolver.class)
+    @RateLimit(
+            name = "auth-forgot-password-ip",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 5,
+            window = 15,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = IpKeyResolver.class)
+    public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        authService.forgotPassword(request.email());
+        return ResponseEntity.accepted().body(new MessageResponse(
+                "If an account exists for that email, password reset instructions have been sent."));
+    }
+
+    @PostMapping("/reset-password")
+    @RateLimit(
+            name = "auth-reset-password",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 10,
+            window = 15,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = IpKeyResolver.class)
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/refresh")

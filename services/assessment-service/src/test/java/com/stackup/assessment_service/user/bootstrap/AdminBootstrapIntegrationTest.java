@@ -46,6 +46,8 @@ class AdminBootstrapIntegrationTest {
         assertThat(seeded.getRole()).isEqualTo(Role.ADMIN);
         assertThat(seeded.getFullName()).isEqualTo("Seeded Admin");
         assertThat(seeded.isEnabled()).isTrue();
+        assertThat(seeded.isEmailVerified()).isTrue();
+        assertThat(seeded.getEmailVerifiedAt()).isNotNull();
         assertThat(passwordEncoder.matches("BootstrapSecret123!", seeded.getPasswordHash())).isTrue();
 
         long countBefore = userRepository.count();

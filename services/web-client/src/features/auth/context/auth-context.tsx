@@ -17,10 +17,12 @@ import {
 import type {
   LoginInput,
   RegisterInput,
+  RegisterResponse,
   Role,
   User,
 } from "@/features/auth/types/auth"
 import { parseApiError, type ParsedApiError } from "@/lib/api-error"
+import { notify } from "@/lib/notify"
 import { subscribeUnauthorized } from "@/lib/token-store"
 
 interface AuthContextValue {
@@ -32,7 +34,7 @@ interface AuthContextValue {
   retrySession: () => Promise<void>
   clearSessionError: () => void
   login: (input: LoginInput) => Promise<User>
-  register: (input: RegisterInput) => Promise<User>
+  register: (input: RegisterInput) => Promise<RegisterResponse>
   logout: () => Promise<void>
   hasRole: (...roles: Role[]) => boolean
 }
@@ -55,6 +57,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return subscribeUnauthorized(() => {
       clearSessionCaches(queryClient)
+      notify.info("Session expired", {
+        id: "session-expired",
+        description: "Please sign in again to continue.",
+      })
     })
   }, [queryClient])
 
@@ -76,8 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (input: RegisterInput) => {
-      const res = await registerMutation.mutateAsync(input)
-      return res.user
+      return registerMutation.mutateAsync(input)
     },
     [registerMutation],
   )

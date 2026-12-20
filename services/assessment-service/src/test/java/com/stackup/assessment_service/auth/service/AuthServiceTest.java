@@ -1,20 +1,32 @@
 package com.stackup.assessment_service.auth.service;
 
+import com.stackup.assessment_service.auth.config.AuthProperties;
 import com.stackup.assessment_service.auth.dto.LoginRequest;
 import com.stackup.assessment_service.auth.dto.RegisterRequest;
+import com.stackup.assessment_service.auth.dto.RegisterResponse;
+import com.stackup.assessment_service.auth.dto.ResetPasswordRequest;
+import com.stackup.assessment_service.auth.exception.EmailNotVerifiedException;
+import com.stackup.assessment_service.auth.exception.InvalidActionTokenException;
 import com.stackup.assessment_service.auth.exception.InvalidRefreshTokenException;
 import com.stackup.assessment_service.common.exception.ResourceNotFoundException;
+import com.stackup.assessment_service.common.mail.event.SendEmailEvent;
+import com.stackup.assessment_service.common.mail.model.EmailTemplate;
+import com.stackup.assessment_service.common.token.model.ActionTokenPayload;
+import com.stackup.assessment_service.common.token.model.TokenPurpose;
+import com.stackup.assessment_service.common.token.service.ActionLinkBuilder;
+import com.stackup.assessment_service.common.token.service.OneTimeTokenService;
 import com.stackup.assessment_service.user.dto.UserResponse;
 import com.stackup.assessment_service.user.exception.EmailAlreadyExistsException;
 import com.stackup.assessment_service.user.model.Role;
 import com.stackup.assessment_service.user.model.User;
 import com.stackup.assessment_service.user.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -22,6 +34,7 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +42,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -51,11 +65,44 @@ class AuthServiceTest {
     @Mock
     private RefreshTokenService refreshTokenService;
 
-    @InjectMocks
+    @Mock
+    private OneTimeTokenService oneTimeTokenService;
+
+    @Mock
+    private ActionLinkBuilder actionLinkBuilder;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    private AuthProperties authProperties;
     private AuthService authService;
 
+    @BeforeEach
+    void setUp() {
+        authProperties = new AuthProperties(
+                "0123456789abcdef0123456789abcdef",
+                Duration.ofMinutes(15),
+                Duration.ofDays(7),
+                Duration.ofMinutes(30),
+                Duration.ofMinutes(15),
+                "stackup_refresh_token",
+                "/api/auth",
+                false,
+                null);
+        authService = new AuthService(
+                userRepository,
+                passwordEncoder,
+                authenticationManager,
+                jwtService,
+                refreshTokenService,
+                oneTimeTokenService,
+                actionLinkBuilder,
+                authProperties,
+                eventPublisher);
+    }
+
     @Test
-    void registerNormalizesEmailCreatesCandidateAndIssuesTokens() {
+    void registerNormalizesEmailCreatesUnverifiedCandidateAndSendsVerificationEmail() {
         RegisterRequest request = new RegisterRequest(
                 "  Alice@Example.COM ", "StrongPass123!", "  Alice Smith  ");
         UUID userId = UUID.randomUUID();
@@ -67,11 +114,15 @@ class AuthServiceTest {
             u.setCreatedAt(Instant.now());
             return u;
         });
-        when(jwtService.generateAccessToken(any(User.class))).thenReturn("access-jwt");
-        when(jwtService.accessTokenExpiresInSeconds()).thenReturn(900L);
-        when(refreshTokenService.issue(userId)).thenReturn("raw-refresh");
+        when(oneTimeTokenService.issue(
+                TokenPurpose.EMAIL_VERIFICATION,
+                userId,
+                "alice@example.com",
+                Duration.ofMinutes(30))).thenReturn("verify-tok");
+        when(actionLinkBuilder.emailVerificationUrl("verify-tok"))
+                .thenReturn("https://stackup.local/verify-email?token=verify-tok");
 
-        AuthService.AuthResult result = authService.register(request);
+        RegisterResponse result = authService.register(request);
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).saveAndFlush(userCaptor.capture());
@@ -81,12 +132,16 @@ class AuthServiceTest {
         assertThat(persisted.getPasswordHash()).isEqualTo("hashed-pw");
         assertThat(persisted.getRole()).isEqualTo(Role.CANDIDATE);
         assertThat(persisted.isEnabled()).isTrue();
+        assertThat(persisted.isEmailVerified()).isFalse();
 
-        assertThat(result.refreshToken()).isEqualTo("raw-refresh");
-        assertThat(result.response().accessToken()).isEqualTo("access-jwt");
-        assertThat(result.response().tokenType()).isEqualTo("Bearer");
-        assertThat(result.response().expiresIn()).isEqualTo(900L);
-        assertThat(result.response().user().email()).isEqualTo("alice@example.com");
+        assertThat(result.user().email()).isEqualTo("alice@example.com");
+        assertThat(result.user().emailVerified()).isFalse();
+
+        ArgumentCaptor<SendEmailEvent> eventCaptor = ArgumentCaptor.forClass(SendEmailEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().recipient()).isEqualTo("alice@example.com");
+        assertThat(eventCaptor.getValue().template()).isInstanceOf(EmailTemplate.VerifyEmail.class);
+        verifyNoInteractions(jwtService, refreshTokenService);
     }
 
     @Test
@@ -98,7 +153,7 @@ class AuthServiceTest {
                 .isInstanceOf(EmailAlreadyExistsException.class)
                 .hasMessageContaining("already exists");
 
-        verifyNoInteractions(passwordEncoder, jwtService, refreshTokenService);
+        verifyNoInteractions(passwordEncoder, jwtService, refreshTokenService, oneTimeTokenService, eventPublisher);
     }
 
     @Test
@@ -112,16 +167,16 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.register(request))
                 .isInstanceOf(EmailAlreadyExistsException.class);
 
-        verifyNoInteractions(jwtService, refreshTokenService);
+        verifyNoInteractions(jwtService, refreshTokenService, oneTimeTokenService, eventPublisher);
     }
 
     @Test
-    void loginAuthenticatesNormalizedEmailAndIssuesTokens() {
+    void loginAuthenticatesVerifiedUserAndRejectsUnverifiedUser() {
         UUID userId = UUID.randomUUID();
-        User user = buildUser(userId, "bob@example.com", Role.CREATOR, true);
+        User verifiedUser = buildUser(userId, "bob@example.com", Role.CREATOR, true, true);
         LoginRequest request = new LoginRequest(" BOB@Example.com ", "Secret123!");
-        when(userRepository.findByEmailIgnoreCase("bob@example.com")).thenReturn(Optional.of(user));
-        when(jwtService.generateAccessToken(user)).thenReturn("jwt-token");
+        when(userRepository.findByEmailIgnoreCase("bob@example.com")).thenReturn(Optional.of(verifiedUser));
+        when(jwtService.generateAccessToken(verifiedUser)).thenReturn("jwt-token");
         when(jwtService.accessTokenExpiresInSeconds()).thenReturn(900L);
         when(refreshTokenService.issue(userId)).thenReturn("refresh-token");
 
@@ -132,6 +187,12 @@ class AuthServiceTest {
         assertThat(result.response().accessToken()).isEqualTo("jwt-token");
         assertThat(result.response().user().role()).isEqualTo(Role.CREATOR);
         assertThat(result.refreshToken()).isEqualTo("refresh-token");
+
+        User unverifiedUser = buildUser(userId, "bob@example.com", Role.CREATOR, true, false);
+        when(userRepository.findByEmailIgnoreCase("bob@example.com")).thenReturn(Optional.of(unverifiedUser));
+
+        assertThatThrownBy(() -> authService.login(request))
+                .isInstanceOf(EmailNotVerifiedException.class);
     }
 
     @Test
@@ -147,9 +208,81 @@ class AuthServiceTest {
     }
 
     @Test
-    void refreshConsumesOldTokenAndRotatesTokensForEnabledUser() {
+    void verifyEmailMarksUserVerifiedAndPublishesWelcomeEmailOnce() {
         UUID userId = UUID.randomUUID();
-        User user = buildUser(userId, "alice@example.com", Role.CANDIDATE, true);
+        User unverified = buildUser(userId, "alice@example.com", Role.CANDIDATE, true, false);
+        when(oneTimeTokenService.consume(TokenPurpose.EMAIL_VERIFICATION, "good-token"))
+                .thenReturn(Optional.of(new ActionTokenPayload(
+                        userId, TokenPurpose.EMAIL_VERIFICATION, "alice@example.com", Instant.now())));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(unverified));
+        when(actionLinkBuilder.dashboardUrl()).thenReturn("https://stackup.local/");
+
+        authService.verifyEmail("good-token");
+
+        assertThat(unverified.isEmailVerified()).isTrue();
+        assertThat(unverified.getEmailVerifiedAt()).isNotNull();
+        verify(userRepository).save(unverified);
+        ArgumentCaptor<SendEmailEvent> eventCaptor = ArgumentCaptor.forClass(SendEmailEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().template()).isInstanceOf(EmailTemplate.WelcomeEmail.class);
+
+        when(oneTimeTokenService.consume(TokenPurpose.EMAIL_VERIFICATION, "bad-token"))
+                .thenReturn(Optional.empty());
+        assertThatThrownBy(() -> authService.verifyEmail("bad-token"))
+                .isInstanceOf(InvalidActionTokenException.class);
+    }
+
+    @Test
+    void resendVerificationAndForgotPasswordIgnoreMissingOrIneligibleUsersWithoutEnumeration() {
+        when(userRepository.findByEmailIgnoreCase("missing@example.com")).thenReturn(Optional.empty());
+        authService.resendVerification("missing@example.com");
+        authService.forgotPassword("missing@example.com");
+
+        User alreadyVerified = buildUser(UUID.randomUUID(), "ok@example.com", Role.CANDIDATE, true, true);
+        when(userRepository.findByEmailIgnoreCase("ok@example.com")).thenReturn(Optional.of(alreadyVerified));
+        authService.resendVerification("ok@example.com");
+        verifyNoInteractions(oneTimeTokenService, eventPublisher);
+
+        when(oneTimeTokenService.issue(
+                TokenPurpose.PASSWORD_RESET,
+                alreadyVerified.getId(),
+                "ok@example.com",
+                Duration.ofMinutes(15))).thenReturn("reset-tok");
+        when(actionLinkBuilder.passwordResetUrl("reset-tok"))
+                .thenReturn("https://stackup.local/reset-password?token=reset-tok");
+
+        authService.forgotPassword("  OK@Example.com ");
+
+        ArgumentCaptor<SendEmailEvent> resetCaptor = ArgumentCaptor.forClass(SendEmailEvent.class);
+        verify(eventPublisher).publishEvent(resetCaptor.capture());
+        assertThat(resetCaptor.getValue().template()).isInstanceOf(EmailTemplate.PasswordResetEmail.class);
+    }
+
+    @Test
+    void resetPasswordUpdatesPasswordRevokesRefreshTokensAndVerifiesIfNeeded() {
+        UUID userId = UUID.randomUUID();
+        User user = buildUser(userId, "alice@example.com", Role.CANDIDATE, true, false);
+        when(oneTimeTokenService.consume(TokenPurpose.PASSWORD_RESET, "reset-tok"))
+                .thenReturn(Optional.of(new ActionTokenPayload(
+                        userId, TokenPurpose.PASSWORD_RESET, "alice@example.com", Instant.now())));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(passwordEncoder.encode("NewStrongPass123!")).thenReturn("new-hash");
+        when(actionLinkBuilder.dashboardUrl()).thenReturn("https://stackup.local/");
+
+        authService.resetPassword(new ResetPasswordRequest("reset-tok", "NewStrongPass123!"));
+
+        assertThat(user.getPasswordHash()).isEqualTo("new-hash");
+        assertThat(user.isEmailVerified()).isTrue();
+        verify(oneTimeTokenService).revokeActive(TokenPurpose.EMAIL_VERIFICATION, userId);
+        verify(refreshTokenService).revokeAllForUser(userId);
+        verify(userRepository).save(user);
+        verify(eventPublisher).publishEvent(any(SendEmailEvent.class));
+    }
+
+    @Test
+    void refreshConsumesOldTokenAndRotatesTokensForEnabledVerifiedUser() {
+        UUID userId = UUID.randomUUID();
+        User user = buildUser(userId, "alice@example.com", Role.CANDIDATE, true, true);
         when(refreshTokenService.consume("old-token")).thenReturn(Optional.of(userId));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(jwtService.generateAccessToken(user)).thenReturn("new-jwt");
@@ -188,7 +321,7 @@ class AuthServiceTest {
     @Test
     void refreshThrowsDisabledExceptionWhenUserDisabled() {
         UUID userId = UUID.randomUUID();
-        User disabledUser = buildUser(userId, "disabled@example.com", Role.CANDIDATE, false);
+        User disabledUser = buildUser(userId, "disabled@example.com", Role.CANDIDATE, false, true);
         when(refreshTokenService.consume("valid-token")).thenReturn(Optional.of(userId));
         when(userRepository.findById(userId)).thenReturn(Optional.of(disabledUser));
 
@@ -208,7 +341,7 @@ class AuthServiceTest {
     @Test
     void getCurrentUserReturnsDtoOrThrowsNotFound() {
         UUID userId = UUID.randomUUID();
-        User user = buildUser(userId, "me@example.com", Role.ADMIN, true);
+        User user = buildUser(userId, "me@example.com", Role.ADMIN, true, true);
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
 
         UserResponse response = authService.getCurrentUser(userId);
@@ -221,7 +354,7 @@ class AuthServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
-    private User buildUser(UUID id, String email, Role role, boolean enabled) {
+    private User buildUser(UUID id, String email, Role role, boolean enabled, boolean emailVerified) {
         User user = new User();
         user.setId(id);
         user.setEmail(email);
@@ -229,6 +362,10 @@ class AuthServiceTest {
         user.setPasswordHash("hash");
         user.setRole(role);
         user.setEnabled(enabled);
+        user.setEmailVerified(emailVerified);
+        if (emailVerified) {
+            user.setEmailVerifiedAt(Instant.now());
+        }
         user.setCreatedAt(Instant.now());
         return user;
     }

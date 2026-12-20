@@ -87,7 +87,7 @@ class UserControllerTest {
         stubJwtUser(adminId, "admin@example.com", Role.ADMIN, "admin.jwt");
 
         UserResponse target = new UserResponse(
-                targetId, "target@example.com", "Target", Role.CANDIDATE, true, Instant.now());
+                targetId, "target@example.com", "Target", Role.CANDIDATE, true, true, Instant.now());
         when(userService.listUsers()).thenReturn(List.of(target));
 
         mockMvc.perform(get("/users")
@@ -97,7 +97,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$[0].email").value("target@example.com"));
 
         UserResponse promoted = new UserResponse(
-                targetId, "target@example.com", "Target", Role.CREATOR, true, Instant.now());
+                targetId, "target@example.com", "Target", Role.CREATOR, true, true, Instant.now());
         when(userService.updateRole(eq(targetId), eq(Role.CREATOR), eq(adminId))).thenReturn(promoted);
 
         mockMvc.perform(patch("/users/{id}/role", targetId)
@@ -108,7 +108,7 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.role").value("CREATOR"));
 
         UserResponse disabled = new UserResponse(
-                targetId, "target@example.com", "Target", Role.CREATOR, false, Instant.now());
+                targetId, "target@example.com", "Target", Role.CREATOR, false, true, Instant.now());
         when(userService.updateStatus(eq(targetId), eq(false), eq(adminId))).thenReturn(disabled);
 
         mockMvc.perform(patch("/users/{id}/status", targetId)
@@ -172,6 +172,7 @@ class UserControllerTest {
         user.setPasswordHash("hash");
         user.setRole(role);
         user.setEnabled(true);
+        user.setEmailVerified(true);
 
         when(jwtService.parseAccessToken(token))
                 .thenReturn(new JwtService.JwtClaims(userId, email, role));

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
 import { useAuth } from "@/features/auth/context/auth-context"
+import { notify } from "@/lib/notify"
 
 export const Route = createFileRoute("/")({
   component: DashboardPage,
@@ -28,6 +29,9 @@ function DashboardPage() {
   const handleLogout = async () => {
     try {
       await logout()
+      notify.success("Signed out", {
+        description: "Your session has ended.",
+      })
     } finally {
       await navigate({ to: "/login", replace: true })
     }

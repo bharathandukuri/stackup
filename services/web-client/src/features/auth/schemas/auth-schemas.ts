@@ -1,5 +1,18 @@
 import { z } from "zod"
 
+const emailField = z
+  .string()
+  .trim()
+  .min(1, "Email is required")
+  .max(255, "Email must be at most 255 characters")
+  .email("Email must be valid")
+
+const newPasswordField = z
+  .string()
+  .refine((value) => value.trim().length > 0, "Password is required")
+  .min(8, "Password must be between 8 and 72 characters")
+  .max(72, "Password must be between 8 and 72 characters")
+
 export const loginSchema = z.object({
   email: z
     .string()
@@ -20,17 +33,8 @@ export const registerSchema = z
       .trim()
       .min(1, "Full name is required")
       .max(120, "Full name must be at most 120 characters"),
-    email: z
-      .string()
-      .trim()
-      .min(1, "Email is required")
-      .max(255, "Email must be at most 255 characters")
-      .email("Email must be valid"),
-    password: z
-      .string()
-      .refine((value) => value.trim().length > 0, "Password is required")
-      .min(8, "Password must be between 8 and 72 characters")
-      .max(72, "Password must be between 8 and 72 characters"),
+    email: emailField,
+    password: newPasswordField,
     confirmPassword: z.string().min(1, "Please confirm your password"),
   })
   .refine((data) => data.password === data.confirmPassword, {
@@ -39,3 +43,21 @@ export const registerSchema = z
   })
 
 export type RegisterFormValues = z.infer<typeof registerSchema>
+
+export const forgotPasswordSchema = z.object({
+  email: emailField,
+})
+
+export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>
+
+export const resetPasswordSchema = z
+  .object({
+    newPassword: newPasswordField,
+    confirmPassword: z.string().min(1, "Please confirm your password"),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  })
+
+export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>

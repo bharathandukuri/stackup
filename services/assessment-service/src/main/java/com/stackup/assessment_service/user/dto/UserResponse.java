@@ -12,6 +12,7 @@ public record UserResponse(
         String fullName,
         Role role,
         boolean enabled,
+        boolean emailVerified,
         Instant createdAt
 ) {
     public static UserResponse from(User user) {
@@ -21,6 +22,7 @@ public record UserResponse(
                 user.getFullName(),
                 user.getRole(),
                 user.isEnabled(),
+                user.isEmailVerified(),
                 user.getCreatedAt());
     }
 }

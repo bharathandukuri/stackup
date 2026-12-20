@@ -78,4 +78,17 @@ class LoginBodyCachingFilterTest {
         assertThat(finishedAtEnd[0]).isTrue();
         assertThat(chunkedReplayed[0]).isEqualTo(chunkedBytes);
     }
+
+    @Test
+    void cachesForgotPasswordAndResendVerificationBodiesToo() throws Exception {
+        for (String path : new String[]{"/auth/forgot-password", "/auth/resend-verification"}) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", path);
+            req.setServletPath(path);
+            byte[] body = "{\"email\":\"user@example.com\"}".getBytes(StandardCharsets.UTF_8);
+            req.setContent(body);
+
+            cachingFilter.doFilter(req, new MockHttpServletResponse(), (r, res) -> {});
+            assertThat(req.getAttribute(LoginBodyCachingFilter.CACHED_BODY_ATTR)).isEqualTo(body);
+        }
+    }
 }

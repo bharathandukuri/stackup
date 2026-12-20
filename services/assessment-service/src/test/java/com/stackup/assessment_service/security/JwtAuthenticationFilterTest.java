@@ -76,6 +76,7 @@ class JwtAuthenticationFilterTest {
         user.setPasswordHash("hash");
         user.setRole(Role.ADMIN);
         user.setEnabled(true);
+        user.setEmailVerified(true);
 
         when(jwtService.parseAccessToken("valid.jwt.token"))
                 .thenReturn(new JwtService.JwtClaims(userId, "alice@example.com", Role.ADMIN));
@@ -97,13 +98,14 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void leavesUnauthenticatedWhenUserDisabled() throws Exception {
+    void leavesUnauthenticatedWhenUserDisabledOrUnverified() throws Exception {
         UUID userId = UUID.randomUUID();
         User disabledUser = new User();
         disabledUser.setId(userId);
         disabledUser.setEmail("disabled@example.com");
         disabledUser.setRole(Role.CANDIDATE);
         disabledUser.setEnabled(false);
+        disabledUser.setEmailVerified(true);
 
         when(jwtService.parseAccessToken("valid.jwt"))
                 .thenReturn(new JwtService.JwtClaims(userId, "disabled@example.com", Role.CANDIDATE));
@@ -114,9 +116,13 @@ class JwtAuthenticationFilterTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.doFilter(request, response, filterChain);
-
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-        verify(filterChain).doFilter(request, response);
+
+        disabledUser.setEnabled(true);
+        disabledUser.setEmailVerified(false);
+        filter.doFilter(request, response, filterChain);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain, org.mockito.Mockito.times(2)).doFilter(request, response);
     }
 
     @Test

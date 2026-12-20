@@ -1,5 +1,7 @@
 package com.stackup.assessment_service.common.exception;
 
+import com.stackup.assessment_service.auth.exception.EmailNotVerifiedException;
+import com.stackup.assessment_service.auth.exception.InvalidActionTokenException;
 import com.stackup.assessment_service.auth.exception.InvalidRefreshTokenException;
 import com.stackup.assessment_service.user.exception.EmailAlreadyExistsException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,6 +48,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleInvalidRefreshToken(
             InvalidRefreshTokenException ex, HttpServletRequest request) {
         return build(HttpStatus.UNAUTHORIZED, ErrorCode.INVALID_REFRESH_TOKEN, ex.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(InvalidActionTokenException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidActionToken(
+            InvalidActionTokenException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_ACTION_TOKEN, ex.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(EmailNotVerifiedException.class)
+    public ResponseEntity<ApiErrorResponse> handleEmailNotVerified(
+            EmailNotVerifiedException ex, HttpServletRequest request) {
+        return build(HttpStatus.FORBIDDEN, ErrorCode.EMAIL_NOT_VERIFIED, ex.getMessage(), request, null);
     }
 
     @ExceptionHandler(AuthenticationException.class)

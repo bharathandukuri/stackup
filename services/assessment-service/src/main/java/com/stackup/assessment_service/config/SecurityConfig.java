@@ -58,7 +58,15 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers("/health", "/actuator/health", "/actuator/health/**", "/error").permitAll();
-                    auth.requestMatchers("/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll();
+                    auth.requestMatchers(
+                            "/auth/register",
+                            "/auth/login",
+                            "/auth/refresh",
+                            "/auth/logout",
+                            "/auth/verify-email",
+                            "/auth/resend-verification",
+                            "/auth/forgot-password",
+                            "/auth/reset-password").permitAll();
                     if (environment.acceptsProfiles(Profiles.of("dev"))) {
                         auth.requestMatchers("/dev/mail/**").permitAll();
                     }

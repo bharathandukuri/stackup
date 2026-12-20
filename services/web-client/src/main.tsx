@@ -4,6 +4,7 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
 import { ThemeProvider } from "@/components/theme-provider"
+import { Toaster } from "@/components/ui/toast"
 import { BRAND } from "@/config/brand"
 import { AuthProvider } from "@/features/auth/context/auth-context"
 import { initCursorGlow } from "@/lib/cursor-glow"
@@ -48,9 +49,11 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
-          <RouterProvider router={appRouter} />
-        </AuthProvider>
+        <Toaster>
+          <AuthProvider>
+            <RouterProvider router={appRouter} />
+          </AuthProvider>
+        </Toaster>
       </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,

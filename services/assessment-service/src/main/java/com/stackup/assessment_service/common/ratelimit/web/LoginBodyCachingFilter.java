@@ -22,9 +22,11 @@ import java.io.InputStreamReader;
 import java.io.SequenceInputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
 /**
- * Caches up to {@value #MAX_CACHED_BYTES} bytes of {@code POST /auth/login} request bodies
+ * Caches up to {@value #MAX_CACHED_BYTES} bytes of auth JSON bodies
+ * ({@code /auth/login}, {@code /auth/forgot-password}, {@code /auth/resend-verification})
  * so {@link NormalizedLoginEmailKeyResolver} can inspect the normalized email before
  * controller deserialization without risking unbounded memory allocation.
  */
@@ -35,6 +37,10 @@ public class LoginBodyCachingFilter extends OncePerRequestFilter {
     public static final int MAX_CACHED_BYTES = 4096;
     public static final String CACHED_BODY_ATTR = LoginBodyCachingFilter.class.getName() + ".CACHED_BODY";
     public static final String BODY_TOO_LARGE_ATTR = LoginBodyCachingFilter.class.getName() + ".BODY_TOO_LARGE";
+    private static final Set<String> CACHED_PATHS = Set.of(
+            "/auth/login",
+            "/auth/forgot-password",
+            "/auth/resend-verification");
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -43,7 +49,10 @@ public class LoginBodyCachingFilter extends OncePerRequestFilter {
         }
         String servletPath = request.getServletPath();
         String uri = request.getRequestURI();
-        return !"/auth/login".equals(servletPath) && (uri == null || !uri.endsWith("/auth/login"));
+        if (CACHED_PATHS.contains(servletPath)) {
+            return false;
+        }
+        return uri == null || CACHED_PATHS.stream().noneMatch(uri::endsWith);
     }
 
     @Override
