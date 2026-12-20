@@ -1,18 +1,14 @@
 package com.stackup.assessment_service.auth;
 
+import com.stackup.assessment_service.testsupport.AbstractIntegrationTest;
 import com.stackup.assessment_service.user.model.Role;
 import com.stackup.assessment_service.user.model.User;
-import com.stackup.assessment_service.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -27,10 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
-class AuthAndAuthorizationIntegrationTest {
+class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
@@ -39,14 +32,17 @@ class AuthAndAuthorizationIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @BeforeEach
-    void cleanDatabase() {
-        userRepository.deleteAll();
+    @Test
+    void healthEndpointsReportUpAgainstTestcontainers() throws Exception {
+        mockMvc.perform(get("/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
     }
 
     @Test
@@ -156,12 +152,15 @@ class AuthAndAuthorizationIntegrationTest {
     }
 
     @Test
-    void roleBasedAuthorizationAndAccountDisablingWork() throws Exception {
+    void roleBasedAuthorizationAndAccountDisablingWorkEndToEnd() throws Exception {
         User candidate = createUser("candidate@example.com", "Candidate123!", "Candidate User", Role.CANDIDATE);
         User admin = createUser("admin@example.com", "AdminPass123!", "Admin User", Role.ADMIN);
 
-        String candidateToken = loginAndGetToken(candidate.getEmail(), "Candidate123!");
-        String adminToken = loginAndGetToken(admin.getEmail(), "AdminPass123!");
+        MvcResult candidateLogin = login(candidate.getEmail(), "Candidate123!");
+        String candidateToken = extractField(candidateLogin, "accessToken");
+        String candidateRefresh = extractCookieValue(
+                candidateLogin.getResponse().getHeader(HttpHeaders.SET_COOKIE));
+        String adminToken = extractField(login(admin.getEmail(), "AdminPass123!"), "accessToken");
 
         // Candidate cannot access ADMIN endpoints
         mockMvc.perform(get("/users")
@@ -182,14 +181,22 @@ class AuthAndAuthorizationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("CREATOR"));
 
+        // Re-login as CREATOR still cannot access ADMIN /users
+        String creatorToken = extractField(login(candidate.getEmail(), "Candidate123!"), "accessToken");
+        mockMvc.perform(get("/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + creatorToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
         // Admin cannot remove own ADMIN role
         mockMvc.perform(patch("/users/{id}/role", admin.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("role", "CANDIDATE"))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
 
-        // Disabling candidate blocks immediate API access and login
+        // Disabling candidate blocks access token, refresh token, and password login
         mockMvc.perform(patch("/users/{id}/status", candidate.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -199,7 +206,13 @@ class AuthAndAuthorizationIntegrationTest {
 
         mockMvc.perform(get("/auth/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+
+        mockMvc.perform(post("/auth/refresh")
+                        .cookie(new Cookie("stackup_refresh_token", candidateRefresh)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -220,15 +233,14 @@ class AuthAndAuthorizationIntegrationTest {
         return userRepository.save(user);
     }
 
-    private String loginAndGetToken(String email, String password) throws Exception {
-        MvcResult result = mockMvc.perform(post("/auth/login")
+    private MvcResult login(String email, String password) throws Exception {
+        return mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "email", email,
                                 "password", password))))
                 .andExpect(status().isOk())
                 .andReturn();
-        return extractField(result, "accessToken");
     }
 
     private String extractField(MvcResult result, String field) throws Exception {
