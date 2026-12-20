@@ -89,3 +89,9 @@ volumes:
   redis_data:
   caddy_data:
   caddy_config:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

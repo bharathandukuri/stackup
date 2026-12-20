@@ -10,6 +10,8 @@ export const API_ERROR_CODES = {
   ACCESS_DENIED: "ACCESS_DENIED",
   RESOURCE_NOT_FOUND: "RESOURCE_NOT_FOUND",
   BAD_REQUEST: "BAD_REQUEST",
+  RATE_LIMIT_EXCEEDED: "RATE_LIMIT_EXCEEDED",
+  SERVICE_UNAVAILABLE: "SERVICE_UNAVAILABLE",
 } as const
 
 export type ApiErrorCode =
@@ -30,6 +32,7 @@ export interface ParsedApiError {
   code?: ApiErrorCode | string
   message: string
   fieldErrors?: Record<string, string>
+  retryAfterSeconds?: number
   isUnauthorized: boolean
   isNetworkError: boolean
 }
@@ -55,9 +58,30 @@ function getFallbackMessageForCode(
       return "The requested resource was not found."
     case API_ERROR_CODES.BAD_REQUEST:
       return "Invalid request."
+    case API_ERROR_CODES.RATE_LIMIT_EXCEEDED:
+      return "Too many requests. Please wait a moment and try again."
+    case API_ERROR_CODES.SERVICE_UNAVAILABLE:
+      return "Service is temporarily unavailable. Please try again shortly."
     default:
       return undefined
   }
+}
+
+function parseRetryAfterSeconds(headers: unknown): number | undefined {
+  if (!headers || typeof headers !== "object") {
+    return undefined
+  }
+  const rawHeader = (headers as Record<string, unknown>)["retry-after"]
+  if (typeof rawHeader === "number" && Number.isFinite(rawHeader) && rawHeader > 0) {
+    return Math.ceil(rawHeader)
+  }
+  if (typeof rawHeader === "string") {
+    const parsed = Number.parseInt(rawHeader.trim(), 10)
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed
+    }
+  }
+  return undefined
 }
 
 export function parseApiError(error: unknown): ParsedApiError {
@@ -79,11 +103,14 @@ export function parseApiError(error: unknown): ParsedApiError {
         ? "Unable to reach the server. Please check your connection."
         : "Request failed. Please try again.")
 
+    const retryAfterSeconds = parseRetryAfterSeconds(error.response?.headers)
+
     return {
       status,
       code,
       message,
       fieldErrors: payload?.fieldErrors,
+      retryAfterSeconds,
       isUnauthorized,
       isNetworkError,
     }
@@ -109,6 +136,14 @@ export function isApiErrorCode(
   code: ApiErrorCode,
 ): boolean {
   return parseApiError(error).code === code
+}
+
+export function formatRateLimitMessage(parsed: ParsedApiError): string {
+  if (parsed.retryAfterSeconds && parsed.retryAfterSeconds > 0) {
+    const unit = parsed.retryAfterSeconds === 1 ? "second" : "seconds"
+    return `Too many attempts. Please wait ${parsed.retryAfterSeconds} ${unit} and try again.`
+  }
+  return parsed.message
 }
 
 export function extractApiErrorMessage(error: unknown): string {

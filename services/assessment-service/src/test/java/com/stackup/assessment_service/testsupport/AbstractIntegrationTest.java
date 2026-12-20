@@ -26,7 +26,12 @@ public abstract class AbstractIntegrationTest {
     @BeforeEach
     void resetPersistenceState() {
         userRepository.deleteAll();
-        Set<String> keys = stringRedisTemplate.keys("auth:*");
+        deleteKeysByPattern("auth:*");
+        deleteKeysByPattern("rl:*");
+    }
+
+    private void deleteKeysByPattern(String pattern) {
+        Set<String> keys = stringRedisTemplate.keys(pattern);
         if (keys != null && !keys.isEmpty()) {
             stringRedisTemplate.delete(keys);
         }

@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { BRAND } from "@/config/brand"
 import { AuthProvider } from "@/features/auth/context/auth-context"
 import { initCursorGlow } from "@/lib/cursor-glow"
+import { API_ERROR_CODES, parseApiError } from "@/lib/api-error"
 import "./index.css"
 import { routeTree } from "./routeTree.gen"
 
@@ -26,7 +27,18 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
-      retry: 1,
+      retry: (failureCount, error) => {
+        const parsed = parseApiError(error)
+        if (
+          parsed.status === 401 ||
+          parsed.status === 403 ||
+          parsed.status === 429 ||
+          parsed.code === API_ERROR_CODES.RATE_LIMIT_EXCEEDED
+        ) {
+          return false
+        }
+        return failureCount < 1
+      },
       refetchOnWindowFocus: false,
     },
   },
