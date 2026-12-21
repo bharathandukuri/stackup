@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/bharathandukuri/stackup/compare/v0.2.2...v0.3.0) (2026-12-21)
+
+
+### Features
+
+* implement auth flows, rate limiting, email verification, admin users console, and Turnstile protection ([#16](https://github.com/bharathandukuri/stackup/issues/16)) ([ca273ac](https://github.com/bharathandukuri/stackup/commit/ca273ac1a1e288ee9dcb19bc001f18e6ab773c18bfcb356f1b3b6d26dbd76918))
+
 ## [0.2.2](https://github.com/bharathandukuri/stackup/compare/v0.2.1...v0.2.2) (2026-12-19)
 
 
