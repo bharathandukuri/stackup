@@ -23,7 +23,9 @@ public record CreateUserRequest(
         @NotNull(message = "Role is required")
         Role role,
 
-        boolean emailVerified,
+        @NotNull(message = "Email verified status is required")
+        Boolean emailVerified,
 
-        boolean mustChangePassword
+        @NotNull(message = "Password rotation requirement is required")
+        Boolean mustChangePassword
 ) {}

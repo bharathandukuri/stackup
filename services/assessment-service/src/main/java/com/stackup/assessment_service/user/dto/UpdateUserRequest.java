@@ -4,6 +4,7 @@ import com.stackup.assessment_service.user.model.Role;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record UpdateUserRequest(
@@ -29,6 +30,7 @@ public record UpdateUserRequest(
         Boolean mustChangePassword,
 
         @Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
+        @Pattern(regexp = ".*\\S.*", message = "Password must not be blank")
         String password
 ) {
 }

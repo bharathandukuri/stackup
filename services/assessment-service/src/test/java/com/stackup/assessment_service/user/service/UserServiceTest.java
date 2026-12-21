@@ -8,6 +8,7 @@ import com.stackup.assessment_service.common.mail.model.EmailTemplate;
 import com.stackup.assessment_service.common.token.model.TokenPurpose;
 import com.stackup.assessment_service.common.token.service.ActionLinkBuilder;
 import com.stackup.assessment_service.common.token.service.OneTimeTokenService;
+import com.stackup.assessment_service.user.dto.BulkUserActionResponse;
 import com.stackup.assessment_service.user.dto.CreateUserRequest;
 import com.stackup.assessment_service.user.dto.UpdateUserRequest;
 import com.stackup.assessment_service.user.dto.UserPageResponse;
@@ -129,6 +130,22 @@ class UserServiceTest {
         assertThat(fullNameOrder).isNotNull();
         assertThat(fullNameOrder.getDirection()).isEqualTo(Sort.Direction.ASC);
         assertThat(fullNameOrder.isIgnoreCase()).isTrue();
+    }
+
+    @Test
+    void getUserReturnsUserOrThrowsNotFound() {
+        UUID userId = UUID.randomUUID();
+        User user = buildUser(userId, "user@example.com", Role.CREATOR, true);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        UserResponse response = userService.getUser(userId);
+        assertThat(response.id()).isEqualTo(userId);
+        assertThat(response.email()).isEqualTo("user@example.com");
+
+        UUID missingId = UUID.randomUUID();
+        when(userRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> userService.getUser(missingId))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
@@ -373,6 +390,105 @@ class UserServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
 
         verifyNoInteractions(refreshTokenService, oneTimeTokenService);
+    }
+
+    @Test
+    void resendVerificationEmailIssuesTokenAndPublishesEventForPendingUser() {
+        UUID targetId = UUID.randomUUID();
+        User pendingUser = buildUser(targetId, "pending@example.com", Role.CANDIDATE, true);
+        pendingUser.setEmailVerified(false);
+        pendingUser.setFullName("Pending User");
+
+        when(userRepository.findById(targetId)).thenReturn(Optional.of(pendingUser));
+        when(oneTimeTokenService.issue(
+                TokenPurpose.EMAIL_VERIFICATION,
+                targetId,
+                "pending@example.com",
+                Duration.ofHours(24)))
+                .thenReturn("fresh-token");
+        when(actionLinkBuilder.emailVerificationUrl("fresh-token"))
+                .thenReturn("https://app.example.com/verify-email?token=fresh-token");
+
+        userService.resendVerificationEmail(targetId);
+
+        ArgumentCaptor<SendEmailEvent> eventCaptor = ArgumentCaptor.forClass(SendEmailEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().recipient()).isEqualTo("pending@example.com");
+    }
+
+    @Test
+    void resendVerificationEmailRejectsVerifiedOrMissingUser() {
+        UUID targetId = UUID.randomUUID();
+        User verifiedUser = buildUser(targetId, "verified@example.com", Role.CANDIDATE, true);
+        verifiedUser.setEmailVerified(true);
+
+        when(userRepository.findById(targetId)).thenReturn(Optional.of(verifiedUser));
+        assertThatThrownBy(() -> userService.resendVerificationEmail(targetId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("already verified");
+
+        UUID missingId = UUID.randomUUID();
+        when(userRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> userService.resendVerificationEmail(missingId))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verifyNoInteractions(oneTimeTokenService, actionLinkBuilder, eventPublisher);
+    }
+
+    @Test
+    void bulkUpdateStatusUpdatesUsersRevokesRefreshTokensAndRejectsSelfOrMissing() {
+        UUID adminId = UUID.randomUUID();
+        UUID userAId = UUID.randomUUID();
+        UUID userBId = UUID.randomUUID();
+        User userA = buildUser(userAId, "a@example.com", Role.CANDIDATE, true);
+        User userB = buildUser(userBId, "b@example.com", Role.CREATOR, true);
+
+        assertThatThrownBy(() -> userService.bulkUpdateStatus(List.of(adminId, userAId), false, adminId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("own account status");
+
+        when(userRepository.findAllById(List.of(userAId, userBId))).thenReturn(List.of(userA));
+        assertThatThrownBy(() -> userService.bulkUpdateStatus(List.of(userAId, userBId), false, adminId))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        when(userRepository.findAllById(List.of(userAId, userBId))).thenReturn(List.of(userA, userB));
+        BulkUserActionResponse response = userService.bulkUpdateStatus(
+                List.of(userAId, userBId, userAId), false, adminId);
+
+        assertThat(response.affectedCount()).isEqualTo(2);
+        assertThat(userA.isEnabled()).isFalse();
+        assertThat(userB.isEnabled()).isFalse();
+        verify(userRepository).saveAllAndFlush(List.of(userA, userB));
+        verify(refreshTokenService).revokeAllForUser(userAId);
+        verify(refreshTokenService).revokeAllForUser(userBId);
+    }
+
+    @Test
+    void bulkDeleteUsersRevokesTokensDeletesAllAndRejectsSelfOrMissing() {
+        UUID adminId = UUID.randomUUID();
+        UUID userAId = UUID.randomUUID();
+        UUID userBId = UUID.randomUUID();
+        User userA = buildUser(userAId, "a@example.com", Role.CANDIDATE, true);
+        User userB = buildUser(userBId, "b@example.com", Role.CREATOR, true);
+
+        assertThatThrownBy(() -> userService.bulkDeleteUsers(List.of(adminId), adminId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("delete your own account");
+
+        when(userRepository.findAllById(List.of(userAId, userBId))).thenReturn(List.of(userA));
+        assertThatThrownBy(() -> userService.bulkDeleteUsers(List.of(userAId, userBId), adminId))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        when(userRepository.findAllById(List.of(userAId, userBId))).thenReturn(List.of(userA, userB));
+        BulkUserActionResponse response = userService.bulkDeleteUsers(List.of(userAId, userBId), adminId);
+
+        assertThat(response.affectedCount()).isEqualTo(2);
+        verify(refreshTokenService).revokeAllForUser(userAId);
+        verify(refreshTokenService).revokeAllForUser(userBId);
+        verify(oneTimeTokenService).revokeActive(TokenPurpose.EMAIL_VERIFICATION, userAId);
+        verify(oneTimeTokenService).revokeActive(TokenPurpose.PASSWORD_RESET, userBId);
+        verify(userRepository).deleteAll(List.of(userA, userB));
+        verify(userRepository).flush();
     }
 
     @Test

@@ -1,4 +1,4 @@
-import type { Role, User } from "@/features/auth/types/auth"
+import type { MessageResponse, Role, User } from "@/features/auth/types/auth"
 import apiClient from "@/lib/api-client"
 
 export interface UserStats {
@@ -21,6 +21,10 @@ export interface UserPage {
   first: boolean
   last: boolean
   stats: UserStats
+}
+
+export interface BulkUserActionResponse {
+  affectedCount: number
 }
 
 export interface ListUsersParams {
@@ -80,6 +84,11 @@ export async function listUsersApi(params: ListUsersParams): Promise<UserPage> {
   return data
 }
 
+export async function getUserApi(userId: string): Promise<User> {
+  const { data } = await apiClient.get<User>(`/users/${userId}`)
+  return data
+}
+
 export async function createUserApi(input: CreateUserInput): Promise<User> {
   const { data } = await apiClient.post<User>("/users", input)
   return data
@@ -93,8 +102,38 @@ export async function updateUserApi(
   return data
 }
 
+export async function resendUserVerificationApi(
+  userId: string,
+): Promise<MessageResponse> {
+  const { data } = await apiClient.post<MessageResponse>(
+    `/users/${userId}/resend-verification`,
+  )
+  return data
+}
+
 export async function deleteUserApi(userId: string): Promise<void> {
   await apiClient.delete(`/users/${userId}`)
+}
+
+export async function bulkUpdateUserStatusApi(
+  ids: string[],
+  enabled: boolean,
+): Promise<BulkUserActionResponse> {
+  const { data } = await apiClient.post<BulkUserActionResponse>(
+    "/users/bulk/status",
+    { ids, enabled },
+  )
+  return data
+}
+
+export async function bulkDeleteUsersApi(
+  ids: string[],
+): Promise<BulkUserActionResponse> {
+  const { data } = await apiClient.post<BulkUserActionResponse>(
+    "/users/bulk/delete",
+    { ids },
+  )
+  return data
 }
 
 export async function updateUserRoleApi(

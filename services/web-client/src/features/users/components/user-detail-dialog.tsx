@@ -6,6 +6,7 @@ import {
   KeyRoundIcon,
   MailIcon,
   PencilIcon,
+  SendIcon,
   ShieldCheckIcon,
   Trash2Icon,
   UserCheckIcon,
@@ -308,6 +309,24 @@ export function UserDetailDialog({
                       {user.enabled ? <UserXIcon /> : <UserCheckIcon />}
                       {user.enabled ? "Disable" : "Enable"}
                     </Button>
+
+                    {!user.emailVerified && !isSelf && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="rounded-xl"
+                        onClick={() =>
+                          onRequestAction({
+                            type: "resend-verification",
+                            user,
+                          })
+                        }
+                      >
+                        <SendIcon />
+                        Resend verification
+                      </Button>
+                    )}
 
                     <Button
                       type="button"

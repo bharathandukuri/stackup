@@ -6,6 +6,9 @@ import com.stackup.assessment_service.config.CorsConfig;
 import com.stackup.assessment_service.config.SecurityConfig;
 import com.stackup.assessment_service.security.JwtAuthenticationFilter;
 import com.stackup.assessment_service.security.SecurityErrorHandler;
+import com.stackup.assessment_service.user.dto.BulkUserActionResponse;
+import com.stackup.assessment_service.user.dto.BulkUserIdsRequest;
+import com.stackup.assessment_service.user.dto.BulkUserStatusRequest;
 import com.stackup.assessment_service.user.dto.CreateUserRequest;
 import com.stackup.assessment_service.user.dto.UpdateUserRequest;
 import com.stackup.assessment_service.user.dto.UserPageResponse;
@@ -34,6 +37,7 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -109,6 +113,25 @@ class UserControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer creator.jwt"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        mockMvc.perform(post("/users/{id}/resend-verification", candidateId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer creator.jwt"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        mockMvc.perform(post("/users/bulk/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer creator.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[\"" + candidateId + "\"],\"enabled\":false}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        mockMvc.perform(post("/users/bulk/delete")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer creator.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[\"" + candidateId + "\"]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
     }
 
     @Test
@@ -145,6 +168,13 @@ class UserControllerTest {
 
         verify(userService).listUsers(new UserQuery(
                 1, 5, "target", List.of(Role.CANDIDATE), true, true, "user", "asc"));
+
+        when(userService.getUser(targetId)).thenReturn(target);
+        mockMvc.perform(get("/users/{id}", targetId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(targetId.toString()))
+                .andExpect(jsonPath("$.email").value("target@example.com"));
 
         UserResponse promoted = new UserResponse(
                 targetId, "target@example.com", "Target", Role.CREATOR, true, true, false, Instant.now());
@@ -199,6 +229,30 @@ class UserControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(userService).deleteUser(targetId, adminId);
+
+        doNothing().when(userService).resendVerificationEmail(targetId);
+        mockMvc.perform(post("/users/{id}/resend-verification", targetId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").isNotEmpty());
+
+        when(userService.bulkUpdateStatus(eq(List.of(targetId)), eq(false), eq(adminId)))
+                .thenReturn(new BulkUserActionResponse(1));
+        mockMvc.perform(post("/users/bulk/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[\"" + targetId + "\"],\"enabled\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affectedCount").value(1));
+
+        when(userService.bulkDeleteUsers(eq(List.of(targetId)), eq(adminId)))
+                .thenReturn(new BulkUserActionResponse(1));
+        mockMvc.perform(post("/users/bulk/delete")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[\"" + targetId + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affectedCount").value(1));
     }
 
     @Test
@@ -326,6 +380,49 @@ class UserControllerTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+
+        // Boxed booleans in CreateUserRequest & whitespace password in UpdateUserRequest
+        mockMvc.perform(post("/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"valid@example.com\",\"password\":\"Password123!\",\"fullName\":\"Valid\",\"role\":\"CANDIDATE\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.emailVerified").isNotEmpty())
+                .andExpect(jsonPath("$.fieldErrors.mustChangePassword").isNotEmpty());
+
+        mockMvc.perform(put("/users/{id}", targetId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"valid@example.com\",\"fullName\":\"Valid\",\"role\":\"CANDIDATE\",\"enabled\":true,\"emailVerified\":true,\"mustChangePassword\":false,\"password\":\"        \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.password").isNotEmpty());
+
+        // Bulk & resend validation / business rules
+        mockMvc.perform(post("/users/bulk/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.ids").isNotEmpty())
+                .andExpect(jsonPath("$.fieldErrors.enabled").isNotEmpty());
+
+        mockMvc.perform(post("/users/bulk/delete")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ids\":[]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.ids").isNotEmpty());
+
+        doThrow(new IllegalArgumentException("User email address is already verified"))
+                .when(userService).resendVerificationEmail(targetId);
+        mockMvc.perform(post("/users/{id}/resend-verification", targetId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin.jwt"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
     }
 
     private void stubJwtUser(UUID userId, String email, Role role, String token) {

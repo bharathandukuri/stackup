@@ -1,10 +1,14 @@
 package com.stackup.assessment_service.user.controller;
 
+import com.stackup.assessment_service.auth.dto.MessageResponse;
 import com.stackup.assessment_service.common.ratelimit.annotation.RateLimit;
 import com.stackup.assessment_service.common.ratelimit.model.RateLimitAlgorithm;
 import com.stackup.assessment_service.common.ratelimit.model.RateLimitFailMode;
 import com.stackup.assessment_service.common.ratelimit.resolver.UserOrIpKeyResolver;
 import com.stackup.assessment_service.security.UserPrincipal;
+import com.stackup.assessment_service.user.dto.BulkUserActionResponse;
+import com.stackup.assessment_service.user.dto.BulkUserIdsRequest;
+import com.stackup.assessment_service.user.dto.BulkUserStatusRequest;
 import com.stackup.assessment_service.user.dto.CreateUserRequest;
 import com.stackup.assessment_service.user.dto.UpdateRoleRequest;
 import com.stackup.assessment_service.user.dto.UpdateStatusRequest;
@@ -68,6 +72,20 @@ public class UserController {
         return ResponseEntity.ok(userService.listUsers(query));
     }
 
+    @GetMapping("/{id}")
+    @RateLimit(
+            name = "users-list",
+            algorithm = RateLimitAlgorithm.TOKEN_BUCKET,
+            limit = 60,
+            window = 1,
+            unit = ChronoUnit.MINUTES,
+            refillTokens = 60,
+            failMode = RateLimitFailMode.FAIL_OPEN,
+            keyResolver = UserOrIpKeyResolver.class)
+    public ResponseEntity<UserResponse> getUser(@PathVariable UUID id) {
+        return ResponseEntity.ok(userService.getUser(id));
+    }
+
     @PostMapping
     @RateLimit(
             name = "users-admin-write",
@@ -95,6 +113,51 @@ public class UserController {
             @Valid @RequestBody UpdateUserRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(userService.updateUser(id, request, principal.getId()));
+    }
+
+    @PostMapping("/{id}/resend-verification")
+    @RateLimit(
+            name = "users-admin-write",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 20,
+            window = 1,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = UserOrIpKeyResolver.class)
+    public ResponseEntity<MessageResponse> resendVerification(@PathVariable UUID id) {
+        userService.resendVerificationEmail(id);
+        return ResponseEntity.ok(new MessageResponse("Verification email queued for delivery."));
+    }
+
+    @PostMapping("/bulk/status")
+    @RateLimit(
+            name = "users-admin-write",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 20,
+            window = 1,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = UserOrIpKeyResolver.class)
+    public ResponseEntity<BulkUserActionResponse> bulkUpdateStatus(
+            @Valid @RequestBody BulkUserStatusRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(userService.bulkUpdateStatus(
+                request.ids(), request.enabled(), principal.getId()));
+    }
+
+    @PostMapping("/bulk/delete")
+    @RateLimit(
+            name = "users-admin-write",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 20,
+            window = 1,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = UserOrIpKeyResolver.class)
+    public ResponseEntity<BulkUserActionResponse> bulkDeleteUsers(
+            @Valid @RequestBody BulkUserIdsRequest request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(userService.bulkDeleteUsers(request.ids(), principal.getId()));
     }
 
     @DeleteMapping("/{id}")

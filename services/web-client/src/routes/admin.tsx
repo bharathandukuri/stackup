@@ -139,11 +139,11 @@ function AdminShell() {
                 size="lg"
                 render={<Link to="/admin/users" />}
                 tooltip="StackUp"
-                className="h-12 rounded-xl px-2 hover:bg-muted/60 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
+                className="h-12 gap-3 rounded-xl px-2 hover:bg-muted/60 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
               >
                 <BrandLogo
                   size="lg"
-                  className="size-11 rounded-xl group-data-[collapsible=icon]:size-9 group-data-[collapsible=icon]:rounded-lg"
+                  className="size-10! rounded-xl group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:rounded-lg"
                 />
                 <span className="truncate text-2xl leading-none tracking-[-0.045em] group-data-[collapsible=icon]:hidden">
                   <BrandWordmark />

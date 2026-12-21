@@ -8,6 +8,7 @@ import com.stackup.assessment_service.common.mail.model.EmailTemplate;
 import com.stackup.assessment_service.common.token.model.TokenPurpose;
 import com.stackup.assessment_service.common.token.service.ActionLinkBuilder;
 import com.stackup.assessment_service.common.token.service.OneTimeTokenService;
+import com.stackup.assessment_service.user.dto.BulkUserActionResponse;
 import com.stackup.assessment_service.user.dto.CreateUserRequest;
 import com.stackup.assessment_service.user.dto.UpdateUserRequest;
 import com.stackup.assessment_service.user.dto.UserPageResponse;
@@ -94,6 +95,13 @@ public class UserService {
                 stats);
     }
 
+    @Transactional(readOnly = true)
+    public UserResponse getUser(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        return UserResponse.from(user);
+    }
+
     @Transactional
     public UserResponse createUser(CreateUserRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
@@ -123,16 +131,7 @@ public class UserService {
         }
 
         if (!saved.isEmailVerified()) {
-            String rawToken = oneTimeTokenService.issue(
-                    TokenPurpose.EMAIL_VERIFICATION,
-                    saved.getId(),
-                    saved.getEmail(),
-                    authProperties.emailVerificationTtl());
-            String link = actionLinkBuilder.emailVerificationUrl(rawToken);
-            long expiresInMinutes = Math.max(1L, authProperties.emailVerificationTtl().toMinutes());
-            eventPublisher.publishEvent(new SendEmailEvent(
-                    saved.getEmail(),
-                    new EmailTemplate.VerifyEmail(saved.getFullName(), link, expiresInMinutes)));
+            publishVerificationEmail(saved);
         }
 
         return UserResponse.from(saved);
@@ -198,6 +197,18 @@ public class UserService {
     }
 
     @Transactional
+    public void resendVerificationEmail(UUID targetUserId) {
+        User user = userRepository.findById(targetUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        if (user.isEmailVerified()) {
+            throw new IllegalArgumentException("User email address is already verified");
+        }
+
+        publishVerificationEmail(user);
+    }
+
+    @Transactional
     public void deleteUser(UUID targetUserId, UUID actorUserId) {
         if (targetUserId.equals(actorUserId)) {
             throw new IllegalArgumentException("You cannot delete your own account");
@@ -206,12 +217,43 @@ public class UserService {
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
-        refreshTokenService.revokeAllForUser(targetUserId);
-        oneTimeTokenService.revokeActive(TokenPurpose.EMAIL_VERIFICATION, targetUserId);
-        oneTimeTokenService.revokeActive(TokenPurpose.PASSWORD_RESET, targetUserId);
+        revokeAllTokensForUser(targetUserId);
 
         userRepository.delete(user);
         userRepository.flush();
+    }
+
+    @Transactional
+    public BulkUserActionResponse bulkUpdateStatus(List<UUID> rawIds, boolean enabled, UUID actorUserId) {
+        List<User> users = loadUsersExcludingSelf(
+                rawIds, actorUserId, "You cannot change your own account status");
+
+        for (User user : users) {
+            user.setEnabled(enabled);
+        }
+        userRepository.saveAllAndFlush(users);
+
+        if (!enabled) {
+            for (User user : users) {
+                refreshTokenService.revokeAllForUser(user.getId());
+            }
+        }
+
+        return new BulkUserActionResponse(users.size());
+    }
+
+    @Transactional
+    public BulkUserActionResponse bulkDeleteUsers(List<UUID> rawIds, UUID actorUserId) {
+        List<User> users = loadUsersExcludingSelf(
+                rawIds, actorUserId, "You cannot delete your own account");
+
+        for (User user : users) {
+            revokeAllTokensForUser(user.getId());
+        }
+
+        userRepository.deleteAll(users);
+        userRepository.flush();
+        return new BulkUserActionResponse(users.size());
     }
 
     @Transactional
@@ -243,6 +285,39 @@ public class UserService {
         }
 
         return UserResponse.from(saved);
+    }
+
+    private List<User> loadUsersExcludingSelf(
+            List<UUID> rawIds, UUID actorUserId, String selfErrorMessage) {
+        List<UUID> distinctIds = rawIds.stream().distinct().toList();
+        if (distinctIds.contains(actorUserId)) {
+            throw new IllegalArgumentException(selfErrorMessage);
+        }
+
+        List<User> users = userRepository.findAllById(distinctIds);
+        if (users.size() != distinctIds.size()) {
+            throw new ResourceNotFoundException("One or more selected users were not found");
+        }
+        return users;
+    }
+
+    private void revokeAllTokensForUser(UUID userId) {
+        refreshTokenService.revokeAllForUser(userId);
+        oneTimeTokenService.revokeActive(TokenPurpose.EMAIL_VERIFICATION, userId);
+        oneTimeTokenService.revokeActive(TokenPurpose.PASSWORD_RESET, userId);
+    }
+
+    private void publishVerificationEmail(User user) {
+        String rawToken = oneTimeTokenService.issue(
+                TokenPurpose.EMAIL_VERIFICATION,
+                user.getId(),
+                user.getEmail(),
+                authProperties.emailVerificationTtl());
+        String link = actionLinkBuilder.emailVerificationUrl(rawToken);
+        long expiresInMinutes = Math.max(1L, authProperties.emailVerificationTtl().toMinutes());
+        eventPublisher.publishEvent(new SendEmailEvent(
+                user.getEmail(),
+                new EmailTemplate.VerifyEmail(user.getFullName(), link, expiresInMinutes)));
     }
 
     private Sort resolveSort(String sortBy, String sortDir) {

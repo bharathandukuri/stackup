@@ -6,9 +6,12 @@ import {
 } from "@tanstack/react-query"
 import type { Role } from "@/features/auth/types/auth"
 import {
+  bulkDeleteUsersApi,
+  bulkUpdateUserStatusApi,
   createUserApi,
   deleteUserApi,
   listUsersApi,
+  resendUserVerificationApi,
   updateUserApi,
   updateUserRoleApi,
   updateUserStatusApi,
@@ -68,6 +71,12 @@ export function useUpdateUserMutation() {
   })
 }
 
+export function useResendUserVerificationMutation() {
+  return useMutation({
+    mutationFn: (userId: string) => resendUserVerificationApi(userId),
+  })
+}
+
 export function useDeleteUserMutation() {
   const queryClient = useQueryClient()
 
@@ -75,6 +84,36 @@ export function useDeleteUserMutation() {
     mutationFn: async (userId: string) => {
       await deleteUserApi(userId)
       await queryClient.invalidateQueries({ queryKey: queryKeys.users.root })
+    },
+  })
+}
+
+export function useBulkUpdateUserStatusMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      ids,
+      enabled,
+    }: {
+      ids: string[]
+      enabled: boolean
+    }) => {
+      const result = await bulkUpdateUserStatusApi(ids, enabled)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.root })
+      return result
+    },
+  })
+}
+
+export function useBulkDeleteUsersMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (ids: string[]) => {
+      const result = await bulkDeleteUsersApi(ids)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.root })
+      return result
     },
   })
 }

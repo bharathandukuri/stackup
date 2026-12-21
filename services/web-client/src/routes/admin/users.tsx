@@ -3,7 +3,10 @@ import { createFileRoute } from "@tanstack/react-router"
 import type {
   ColumnFiltersState,
   PaginationState,
+  Row,
+  RowSelectionState,
   SortingState,
+  Updater,
 } from "@tanstack/react-table"
 import {
   CheckCircle2Icon,
@@ -12,6 +15,7 @@ import {
   EyeIcon,
   PencilIcon,
   RefreshCwIcon,
+  SendIcon,
   ShieldCheckIcon,
   Trash2Icon,
   UserCheckIcon,
@@ -19,6 +23,7 @@ import {
   UserPlusIcon,
   UserXIcon,
   UsersIcon,
+  XIcon,
 } from "lucide-react"
 import {
   EMPTY_TABLE_DATA,
@@ -31,7 +36,9 @@ import {
   TableRowActions,
   TableUserCell,
   createAppColumnHelper,
+  createSelectionColumn,
   useAppTable,
+  type AppTableFeatures,
   type TableBadgeOption,
   type TableFacetedFilterOption,
 } from "@/components/table"
@@ -51,7 +58,10 @@ import {
   type UserQuickFilterKey,
 } from "@/features/users/components/user-stats-strip"
 import {
+  useBulkDeleteUsersMutation,
+  useBulkUpdateUserStatusMutation,
   useDeleteUserMutation,
+  useResendUserVerificationMutation,
   useUpdateUserRoleMutation,
   useUpdateUserStatusMutation,
   useUsersQuery,
@@ -63,11 +73,123 @@ import {
 } from "@/lib/api-error"
 import { notify } from "@/lib/notify"
 
+const ALL_ROLES: readonly Role[] = ["CANDIDATE", "CREATOR", "ADMIN"]
+const ALLOWED_PAGE_SIZES = new Set([10, 20, 30, 50])
+const DEFAULT_PAGE_SIZE = 10
+
+type UserSortField =
+  | "user"
+  | "role"
+  | "emailVerified"
+  | "enabled"
+  | "createdAt"
+
+const ALLOWED_SORT_FIELDS = new Set<UserSortField>([
+  "user",
+  "role",
+  "emailVerified",
+  "enabled",
+  "createdAt",
+])
+
+export interface UsersSearchParams {
+  page?: number
+  size?: number
+  q?: string
+  roles?: Role[]
+  status?: "active" | "disabled"
+  verified?: "verified" | "pending"
+  sort?: UserSortField
+  dir?: "asc" | "desc"
+}
+
+function parseRolesParam(raw: unknown): Role[] | undefined {
+  const tokens: string[] = Array.isArray(raw)
+    ? raw.flatMap((entry) =>
+        typeof entry === "string" ? entry.split(",") : [],
+      )
+    : typeof raw === "string"
+      ? raw.split(",")
+      : []
+
+  const normalized = Array.from(
+    new Set(
+      tokens
+        .map((item) => item.trim().toUpperCase())
+        .filter((item): item is Role =>
+          ALL_ROLES.includes(item as Role),
+        ),
+    ),
+  )
+
+  if (normalized.length === 0 || normalized.length === ALL_ROLES.length) {
+    return undefined
+  }
+  return normalized.sort()
+}
+
+function cleanUsersSearchParams(
+  raw: Record<string, unknown>,
+): UsersSearchParams {
+  const result: UsersSearchParams = {}
+
+  const rawPage = Number(raw.page)
+  if (Number.isInteger(rawPage) && rawPage >= 2) {
+    result.page = rawPage
+  }
+
+  const rawSize = Number(raw.size)
+  if (
+    Number.isInteger(rawSize) &&
+    rawSize !== DEFAULT_PAGE_SIZE &&
+    ALLOWED_PAGE_SIZES.has(rawSize)
+  ) {
+    result.size = rawSize
+  }
+
+  if (typeof raw.q === "string") {
+    const trimmed = raw.q.trim()
+    if (trimmed.length > 0) {
+      result.q = trimmed
+    }
+  }
+
+  const roles = parseRolesParam(raw.roles)
+  if (roles) {
+    result.roles = roles
+  }
+
+  if (raw.status === "active" || raw.status === "disabled") {
+    result.status = raw.status
+  }
+
+  if (raw.verified === "verified" || raw.verified === "pending") {
+    result.verified = raw.verified
+  }
+
+  if (
+    typeof raw.sort === "string" &&
+    ALLOWED_SORT_FIELDS.has(raw.sort as UserSortField)
+  ) {
+    const sortField = raw.sort as UserSortField
+    const dir = raw.dir === "asc" || raw.dir === "desc" ? raw.dir : "desc"
+    if (sortField !== "createdAt" || dir !== "desc") {
+      result.sort = sortField
+      result.dir = dir
+    }
+  } else if (raw.dir === "asc") {
+    result.sort = "createdAt"
+    result.dir = "asc"
+  }
+
+  return result
+}
+
 export const Route = createFileRoute("/admin/users")({
+  validateSearch: (search: Record<string, unknown>): UsersSearchParams =>
+    cleanUsersSearchParams(search),
   component: AdminUsersPage,
 })
-
-const ALL_ROLES: readonly Role[] = ["CANDIDATE", "CREATOR", "ADMIN"]
 
 const ROLE_BADGE_VARIANTS: Record<string, TableBadgeOption> = {
   ADMIN: {
@@ -129,14 +251,59 @@ const VERIFIED_FILTER_OPTIONS: readonly TableFacetedFilterOption[] = [
   { label: "Pending", value: "false" },
 ]
 
-const QUICK_FILTER_COLUMNS: Record<UserQuickFilterKey, ColumnFiltersState> = {
-  all: [],
-  active: [{ id: "enabled", value: ["true"] }],
-  pending: [{ id: "emailVerified", value: ["false"] }],
-  privileged: [{ id: "role", value: ["ADMIN", "CREATOR"] }],
+const QUICK_FILTER_PATCHES: Record<
+  UserQuickFilterKey,
+  Partial<UsersSearchParams>
+> = {
+  all: {
+    roles: undefined,
+    status: undefined,
+    verified: undefined,
+    page: undefined,
+  },
+  active: {
+    roles: undefined,
+    status: "active",
+    verified: undefined,
+    page: undefined,
+  },
+  pending: {
+    roles: undefined,
+    status: undefined,
+    verified: "pending",
+    page: undefined,
+  },
+  privileged: {
+    roles: ["ADMIN", "CREATOR"],
+    status: undefined,
+    verified: undefined,
+    page: undefined,
+  },
 }
 
 const userColumnHelper = createAppColumnHelper<User>()
+
+function buildColumnFiltersFromSearch(
+  search: UsersSearchParams,
+): ColumnFiltersState {
+  const filters: ColumnFiltersState = []
+  if (search.roles && search.roles.length > 0) {
+    filters.push({ id: "role", value: search.roles })
+  }
+  if (search.status) {
+    filters.push({
+      id: "enabled",
+      value: [search.status === "active" ? "true" : "false"],
+    })
+  }
+  if (search.verified) {
+    filters.push({
+      id: "emailVerified",
+      value: [search.verified === "verified" ? "true" : "false"],
+    })
+  }
+  return filters
+}
 
 function extractFilterValues(
   filters: ColumnFiltersState,
@@ -147,62 +314,86 @@ function extractFilterValues(
 }
 
 function AdminUsersPage() {
+  const urlSearch = Route.useSearch()
+  const navigate = Route.useNavigate()
   const { user: currentUser } = useAuth()
 
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 10,
-  })
-  const [sorting, setSorting] = useState<SortingState>([
-    { id: "createdAt", desc: true },
-  ])
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-  const [globalFilter, setGlobalFilter] = useState("")
-  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [searchDraft, setSearchDraft] = useState<string | null>(null)
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+
+  const applySearchPatch = useCallback(
+    (patch: Partial<UsersSearchParams>) => {
+      setRowSelection({})
+      void navigate({
+        search: (prev) => cleanUsersSearchParams({ ...prev, ...patch }),
+        replace: true,
+      })
+    },
+    [navigate],
+  )
 
   useEffect(() => {
-    const trimmed = globalFilter.trim()
-    const timer = window.setTimeout(
-      () => {
-        setDebouncedSearch(trimmed)
+    if (searchDraft === null) {
+      return
+    }
+    const trimmed = searchDraft.trim()
+    const timerId = window.setTimeout(() => {
+      setSearchDraft(null)
+      applySearchPatch({
+        q: trimmed.length > 0 ? trimmed : undefined,
+        page: undefined,
+      })
+    }, 300)
+    return () => window.clearTimeout(timerId)
+  }, [searchDraft, applySearchPatch])
+
+  const pagination: PaginationState = useMemo(
+    () => ({
+      pageIndex: Math.max((urlSearch.page ?? 1) - 1, 0),
+      pageSize: urlSearch.size ?? DEFAULT_PAGE_SIZE,
+    }),
+    [urlSearch.page, urlSearch.size],
+  )
+
+  const sorting: SortingState = useMemo(
+    () => [
+      {
+        id: urlSearch.sort ?? "createdAt",
+        desc: (urlSearch.dir ?? "desc") === "desc",
       },
-      trimmed.length === 0 ? 0 : 300,
-    )
-    return () => window.clearTimeout(timer)
-  }, [globalFilter])
-
-  const isSearchSettled = globalFilter.trim() === debouncedSearch
-
-  const roleFilterValues = useMemo(
-    () => extractFilterValues(columnFilters, "role") as Role[],
-    [columnFilters],
-  )
-  const enabledFilterValues = useMemo(
-    () => extractFilterValues(columnFilters, "enabled"),
-    [columnFilters],
-  )
-  const verifiedFilterValues = useMemo(
-    () => extractFilterValues(columnFilters, "emailVerified"),
-    [columnFilters],
+    ],
+    [urlSearch.sort, urlSearch.dir],
   )
 
-  const activeSort = sorting[0]
+  const columnFilters: ColumnFiltersState = useMemo(
+    () => buildColumnFiltersFromSearch(urlSearch),
+    [urlSearch],
+  )
+
+  const globalFilter = searchDraft ?? urlSearch.q ?? ""
+  const isSearchSettled =
+    searchDraft === null || searchDraft.trim() === (urlSearch.q ?? "")
+
   const usersQuery = useUsersQuery(
     {
       page: pagination.pageIndex,
       size: pagination.pageSize,
-      search: debouncedSearch || undefined,
-      roles: roleFilterValues.length > 0 ? roleFilterValues : undefined,
+      search: urlSearch.q,
+      roles: urlSearch.roles,
       enabled:
-        enabledFilterValues.length === 1
-          ? enabledFilterValues[0] === "true"
-          : undefined,
+        urlSearch.status === "active"
+          ? true
+          : urlSearch.status === "disabled"
+            ? false
+            : undefined,
       emailVerified:
-        verifiedFilterValues.length === 1
-          ? verifiedFilterValues[0] === "true"
-          : undefined,
-      sortBy: activeSort?.id ?? "createdAt",
-      sortDir: activeSort ? (activeSort.desc ? "desc" : "asc") : "desc",
+        urlSearch.verified === "verified"
+          ? true
+          : urlSearch.verified === "pending"
+            ? false
+            : undefined,
+      sortBy: urlSearch.sort ?? "createdAt",
+      sortDir: urlSearch.dir ?? "desc",
     },
     isSearchSettled,
   )
@@ -210,6 +401,9 @@ function AdminUsersPage() {
   const updateRoleMutation = useUpdateUserRoleMutation()
   const updateStatusMutation = useUpdateUserStatusMutation()
   const deleteUserMutation = useDeleteUserMutation()
+  const resendVerificationMutation = useResendUserVerificationMutation()
+  const bulkStatusMutation = useBulkUpdateUserStatusMutation()
+  const bulkDeleteMutation = useBulkDeleteUsersMutation()
 
   const [pendingAction, setPendingAction] = useState<PendingUserAction | null>(
     null,
@@ -221,9 +415,37 @@ function AdminUsersPage() {
   const usersPage = usersQuery.data
   const users = usersPage?.content ?? EMPTY_TABLE_DATA
 
+  useEffect(() => {
+    if (
+      !usersQuery.isPlaceholderData &&
+      usersPage &&
+      usersPage.totalPages > 0 &&
+      pagination.pageIndex >= usersPage.totalPages
+    ) {
+      void navigate({
+        search: (prev) =>
+          cleanUsersSearchParams({
+            ...prev,
+            page: usersPage.totalPages <= 1 ? undefined : usersPage.totalPages,
+          }),
+        replace: true,
+      })
+    }
+  }, [usersPage, usersQuery.isPlaceholderData, pagination.pageIndex, navigate])
+
   const selectedUser = useMemo(
     () => users.find((candidate) => candidate.id === selectedUserId) ?? null,
     [users, selectedUserId],
+  )
+
+  const selectedRows = useMemo(
+    () =>
+      users.filter(
+        (candidate) =>
+          Boolean(rowSelection[candidate.id]) &&
+          candidate.id !== currentUser?.id,
+      ),
+    [users, rowSelection, currentUser?.id],
   )
 
   const errorMessage = usersQuery.isError
@@ -239,6 +461,7 @@ function AdminUsersPage() {
   const columns = useMemo(
     () =>
       userColumnHelper.columns([
+        createSelectionColumn<User>(),
         userColumnHelper.accessor((row) => `${row.fullName} ${row.email}`, {
           id: "user",
           meta: { label: "User" },
@@ -309,6 +532,20 @@ function AdminUsersPage() {
                   <PencilIcon />
                   <span>Edit user</span>
                 </TableRowActionItem>
+
+                {!target.emailVerified && !isSelf && (
+                  <TableRowActionItem
+                    onClick={() =>
+                      setPendingAction({
+                        type: "resend-verification",
+                        user: target,
+                      })
+                    }
+                  >
+                    <SendIcon />
+                    <span>Resend verification</span>
+                  </TableRowActionItem>
+                )}
 
                 <TableRowActionSeparator />
 
@@ -384,11 +621,91 @@ function AdminUsersPage() {
     [currentUser?.id],
   )
 
+  const handlePaginationChange = useCallback(
+    (updater: Updater<PaginationState>) => {
+      const next = typeof updater === "function" ? updater(pagination) : updater
+      applySearchPatch({
+        page: next.pageIndex <= 0 ? undefined : next.pageIndex + 1,
+        size: next.pageSize === DEFAULT_PAGE_SIZE ? undefined : next.pageSize,
+      })
+    },
+    [pagination, applySearchPatch],
+  )
+
+  const handleSortingChange = useCallback(
+    (updater: Updater<SortingState>) => {
+      const next = typeof updater === "function" ? updater(sorting) : updater
+      const firstSort = next[0]
+      if (!firstSort) {
+        applySearchPatch({
+          sort: undefined,
+          dir: undefined,
+          page: undefined,
+        })
+        return
+      }
+      const field = ALLOWED_SORT_FIELDS.has(firstSort.id as UserSortField)
+        ? (firstSort.id as UserSortField)
+        : "createdAt"
+      const dir = firstSort.desc ? "desc" : "asc"
+      applySearchPatch({
+        sort: field === "createdAt" && dir === "desc" ? undefined : field,
+        dir: field === "createdAt" && dir === "desc" ? undefined : dir,
+        page: undefined,
+      })
+    },
+    [sorting, applySearchPatch],
+  )
+
+  const handleColumnFiltersChange = useCallback(
+    (updater: Updater<ColumnFiltersState>) => {
+      const next =
+        typeof updater === "function" ? updater(columnFilters) : updater
+      const roles = extractFilterValues(next, "role")
+      const enabledValues = extractFilterValues(next, "enabled")
+      const verifiedValues = extractFilterValues(next, "emailVerified")
+
+      applySearchPatch({
+        roles: parseRolesParam(roles),
+        status:
+          enabledValues.length === 1
+            ? enabledValues[0] === "true"
+              ? "active"
+              : "disabled"
+            : undefined,
+        verified:
+          verifiedValues.length === 1
+            ? verifiedValues[0] === "true"
+              ? "verified"
+              : "pending"
+            : undefined,
+      })
+    },
+    [columnFilters, applySearchPatch],
+  )
+
+  const handleGlobalFilterChange = useCallback(
+    (updater: Updater<string>) => {
+      const next =
+        typeof updater === "function" ? updater(globalFilter) : updater
+      if (next.trim().length === 0) {
+        setSearchDraft(null)
+        applySearchPatch({ q: undefined, page: undefined })
+        return
+      }
+
+      setSearchDraft(next)
+    },
+    [globalFilter, applySearchPatch],
+  )
+
   const tableOptions = useMemo(
     () => ({
       data: users,
       columns,
       getRowId: (row: User) => row.id,
+      enableRowSelection: (row: Row<AppTableFeatures, User>) =>
+        row.original.id !== currentUser?.id,
       manualPagination: true,
       manualFiltering: true,
       manualSorting: true,
@@ -399,67 +716,78 @@ function AdminUsersPage() {
         sorting,
         columnFilters,
         globalFilter,
+        rowSelection,
       },
-      onPaginationChange: setPagination,
-      onSortingChange: (updater: SortingState | ((prev: SortingState) => SortingState)) => {
-        setSorting(updater)
-        setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-      },
-      onColumnFiltersChange: setColumnFilters,
-      onGlobalFilterChange: setGlobalFilter,
+      onPaginationChange: handlePaginationChange,
+      onSortingChange: handleSortingChange,
+      onColumnFiltersChange: handleColumnFiltersChange,
+      onGlobalFilterChange: handleGlobalFilterChange,
+      onRowSelectionChange: setRowSelection,
     }),
     [
       users,
       columns,
+      currentUser?.id,
       usersPage?.totalElements,
       usersPage?.totalPages,
       pagination,
       sorting,
       columnFilters,
       globalFilter,
+      rowSelection,
+      handlePaginationChange,
+      handleSortingChange,
+      handleColumnFiltersChange,
+      handleGlobalFilterChange,
     ],
   )
 
   const table = useAppTable(tableOptions)
 
   const quickFilter: UserQuickFilterKey = useMemo(() => {
-    if (columnFilters.length === 0) {
+    if (!urlSearch.roles && !urlSearch.status && !urlSearch.verified) {
       return "all"
     }
-    if (columnFilters.length === 1) {
-      const only = columnFilters[0]
-      const values = Array.isArray(only.value) ? only.value : []
-      if (only.id === "enabled" && values.length === 1 && values[0] === "true") {
-        return "active"
-      }
-      if (
-        only.id === "emailVerified" &&
-        values.length === 1 &&
-        values[0] === "false"
-      ) {
-        return "pending"
-      }
-      if (
-        only.id === "role" &&
-        values.length === 2 &&
-        values.includes("ADMIN") &&
-        values.includes("CREATOR")
-      ) {
-        return "privileged"
-      }
+    if (
+      urlSearch.status === "active" &&
+      !urlSearch.roles &&
+      !urlSearch.verified
+    ) {
+      return "active"
+    }
+    if (
+      urlSearch.verified === "pending" &&
+      !urlSearch.roles &&
+      !urlSearch.status
+    ) {
+      return "pending"
+    }
+    if (
+      urlSearch.roles?.length === 2 &&
+      urlSearch.roles.includes("ADMIN") &&
+      urlSearch.roles.includes("CREATOR") &&
+      !urlSearch.status &&
+      !urlSearch.verified
+    ) {
+      return "privileged"
     }
     return "all"
-  }, [columnFilters])
+  }, [urlSearch.roles, urlSearch.status, urlSearch.verified])
 
-  const handleSelectQuickFilter = useCallback((nextKey: UserQuickFilterKey) => {
-    setColumnFilters(QUICK_FILTER_COLUMNS[nextKey])
-    setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-  }, [])
+  const handleSelectQuickFilter = useCallback(
+    (nextKey: UserQuickFilterKey) => {
+      applySearchPatch(QUICK_FILTER_PATCHES[nextKey])
+    },
+    [applySearchPatch],
+  )
 
   const isMutationPending =
     updateRoleMutation.isPending ||
     updateStatusMutation.isPending ||
-    deleteUserMutation.isPending
+    deleteUserMutation.isPending ||
+    resendVerificationMutation.isPending ||
+    bulkStatusMutation.isPending ||
+    bulkDeleteMutation.isPending
 
   const handleConfirmAction = async () => {
     if (!pendingAction) {
@@ -467,41 +795,95 @@ function AdminUsersPage() {
     }
 
     try {
-      if (pendingAction.type === "delete") {
-        await deleteUserMutation.mutateAsync(pendingAction.user.id)
-        if (selectedUserId === pendingAction.user.id) {
-          setSelectedUserId(null)
+      switch (pendingAction.type) {
+        case "resend-verification": {
+          await resendVerificationMutation.mutateAsync(pendingAction.user.id)
+          notify.success("Verification email queued", {
+            description: `Sent a new verification link to ${pendingAction.user.email}.`,
+          })
+          break
         }
-        if (users.length === 1 && pagination.pageIndex > 0) {
-          setPagination((prev) => ({
-            ...prev,
-            pageIndex: Math.max(prev.pageIndex - 1, 0),
-          }))
+        case "delete": {
+          await deleteUserMutation.mutateAsync(pendingAction.user.id)
+          if (selectedUserId === pendingAction.user.id) {
+            setSelectedUserId(null)
+          }
+          setRowSelection((prev) => {
+            const next = { ...prev }
+            delete next[pendingAction.user.id]
+            return next
+          })
+          if (users.length === 1 && pagination.pageIndex > 0) {
+            applySearchPatch({
+              page:
+                pagination.pageIndex <= 1 ? undefined : pagination.pageIndex,
+            })
+          }
+          notify.success("User deleted", {
+            description: `${pendingAction.user.fullName} has been permanently removed.`,
+          })
+          break
         }
-        notify.success("User deleted", {
-          description: `${pendingAction.user.fullName} has been permanently removed.`,
-        })
-      } else if (pendingAction.type === "role") {
-        const updated = await updateRoleMutation.mutateAsync({
-          userId: pendingAction.user.id,
-          role: pendingAction.nextRole,
-        })
-        notify.success("Role updated", {
-          description: `${updated.fullName} is now ${updated.role}.`,
-        })
-      } else {
-        const updated = await updateStatusMutation.mutateAsync({
-          userId: pendingAction.user.id,
-          enabled: pendingAction.nextEnabled,
-        })
-        notify.success(
-          updated.enabled ? "Account enabled" : "Account disabled",
-          {
-            description: updated.enabled
-              ? `${updated.fullName} can sign in again.`
-              : `${updated.fullName} has been signed out and disabled.`,
-          },
-        )
+        case "bulk-delete": {
+          const ids = pendingAction.users.map((u) => u.id)
+          const res = await bulkDeleteMutation.mutateAsync(ids)
+          if (selectedUserId && ids.includes(selectedUserId)) {
+            setSelectedUserId(null)
+          }
+          setRowSelection({})
+          if (ids.length >= users.length && pagination.pageIndex > 0) {
+            applySearchPatch({
+              page:
+                pagination.pageIndex <= 1 ? undefined : pagination.pageIndex,
+            })
+          }
+          notify.success("Users deleted", {
+            description: `Removed ${res.affectedCount} user account${res.affectedCount === 1 ? "" : "s"}.`,
+          })
+          break
+        }
+        case "bulk-status": {
+          const ids = pendingAction.users.map((u) => u.id)
+          const res = await bulkStatusMutation.mutateAsync({
+            ids,
+            enabled: pendingAction.nextEnabled,
+          })
+          setRowSelection({})
+          notify.success(
+            pendingAction.nextEnabled
+              ? "Accounts enabled"
+              : "Accounts disabled",
+            {
+              description: `${res.affectedCount} account${res.affectedCount === 1 ? "" : "s"} ${pendingAction.nextEnabled ? "enabled" : "disabled"}.`,
+            },
+          )
+          break
+        }
+        case "role": {
+          const updated = await updateRoleMutation.mutateAsync({
+            userId: pendingAction.user.id,
+            role: pendingAction.nextRole,
+          })
+          notify.success("Role updated", {
+            description: `${updated.fullName} is now ${updated.role}.`,
+          })
+          break
+        }
+        case "status": {
+          const updated = await updateStatusMutation.mutateAsync({
+            userId: pendingAction.user.id,
+            enabled: pendingAction.nextEnabled,
+          })
+          notify.success(
+            updated.enabled ? "Account enabled" : "Account disabled",
+            {
+              description: updated.enabled
+                ? `${updated.fullName} can sign in again.`
+                : `${updated.fullName} has been signed out and disabled.`,
+            },
+          )
+          break
+        }
       }
       setPendingAction(null)
     } catch (error) {
@@ -597,6 +979,84 @@ function AdminUsersPage() {
             />
             <table.ViewOptions />
           </table.Toolbar>
+
+          {selectedRows.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/30 bg-primary/5 px-3.5 py-2.5">
+              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                <Badge variant="default" className="tabular-nums">
+                  {selectedRows.length}
+                </Badge>
+                <span>
+                  user{selectedRows.length === 1 ? "" : "s"} selected on this
+                  page
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 rounded-xl"
+                  disabled={isMutationPending}
+                  onClick={() =>
+                    setPendingAction({
+                      type: "bulk-status",
+                      users: selectedRows,
+                      nextEnabled: true,
+                    })
+                  }
+                >
+                  <UserCheckIcon />
+                  Enable
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 rounded-xl"
+                  disabled={isMutationPending}
+                  onClick={() =>
+                    setPendingAction({
+                      type: "bulk-status",
+                      users: selectedRows,
+                      nextEnabled: false,
+                    })
+                  }
+                >
+                  <UserXIcon />
+                  Disable
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  className="h-8 rounded-xl"
+                  disabled={isMutationPending}
+                  onClick={() =>
+                    setPendingAction({
+                      type: "bulk-delete",
+                      users: selectedRows,
+                    })
+                  }
+                >
+                  <Trash2Icon />
+                  Delete
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 rounded-xl text-muted-foreground"
+                  disabled={isMutationPending}
+                  onClick={() => setRowSelection({})}
+                >
+                  <XIcon />
+                  Clear
+                </Button>
+              </div>
+            </div>
+          )}
 
           <table.Content
             emptyIcon={<UsersIcon />}

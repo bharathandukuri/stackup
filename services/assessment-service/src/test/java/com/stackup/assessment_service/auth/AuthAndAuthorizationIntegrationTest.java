@@ -371,10 +371,21 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("ACCOUNT_DISABLED"));
 
-        // Admin can edit and delete another user, while self-edit and self-delete are blocked
+        // Admin can resend verification email for pending user and reject for verified user
         User unverifiedTarget = userRepository.findByEmailIgnoreCase("unverified-admin-created@example.com")
                 .orElseThrow();
 
+        mockMvc.perform(post("/users/{id}/resend-verification", unverifiedTarget.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").isNotEmpty());
+
+        mockMvc.perform(post("/users/{id}/resend-verification", admin.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        // Admin can edit and delete another user, while self-edit and self-delete are blocked
         mockMvc.perform(put("/users/{id}", unverifiedTarget.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -421,6 +432,38 @@ class AuthAndAuthorizationIntegrationTest extends AbstractIntegrationTest {
                                 "password", "PendingPass123!"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+
+        // Bulk status & bulk delete reject including self, and succeed for other users
+        User provisionedUser = userRepository.findByEmailIgnoreCase("provisioned@example.com")
+                .orElseThrow();
+
+        mockMvc.perform(post("/users/bulk/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "ids", java.util.List.of(admin.getId(), provisionedUser.getId()),
+                                "enabled", false))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        mockMvc.perform(post("/users/bulk/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "ids", java.util.List.of(provisionedUser.getId()),
+                                "enabled", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affectedCount").value(1));
+
+        mockMvc.perform(post("/users/bulk/delete")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "ids", java.util.List.of(provisionedUser.getId())))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affectedCount").value(1));
+
+        assertThat(userRepository.findById(provisionedUser.getId())).isEmpty();
     }
 
     private User createUser(String email, String rawPassword, String fullName, Role role) {

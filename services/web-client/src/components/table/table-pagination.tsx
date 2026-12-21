@@ -51,9 +51,12 @@ export function TablePagination({
         const pageIndex = Math.min(pagination.pageIndex, pageCount - 1)
         const pageSize = pagination.pageSize
         const currentRowsCount = table.getRowModel().rows.length
-        const rangeStart = totalRows === 0 ? 0 : pageIndex * pageSize + 1
+        const rangeStart =
+          totalRows === 0 || currentRowsCount === 0
+            ? 0
+            : pageIndex * pageSize + 1
         const rangeEnd =
-          totalRows === 0
+          totalRows === 0 || currentRowsCount === 0
             ? 0
             : Math.min(rangeStart + currentRowsCount - 1, totalRows)
 
@@ -79,6 +82,13 @@ export function TablePagination({
                   </>
                 ) : totalRows === 0 ? (
                   "0 results"
+                ) : currentRowsCount === 0 ? (
+                  <>
+                    <span className="font-medium text-foreground">
+                      {totalRows}
+                    </span>{" "}
+                    total
+                  </>
                 ) : (
                   <>
                     Showing{" "}
