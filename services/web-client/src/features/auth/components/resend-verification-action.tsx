@@ -2,6 +2,10 @@ import { useEffect, useState } from "react"
 import { AlertCircleIcon, SendIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import {
+  TurnstileWidget,
+  useTurnstileCaptcha,
+} from "@/features/auth/components/turnstile-widget"
 import { useResendVerificationMutation } from "@/features/auth/hooks/use-auth-queries"
 import {
   API_ERROR_CODES,
@@ -26,6 +30,7 @@ export function ResendVerificationAction({
   className,
 }: ResendVerificationActionProps) {
   const resendMutation = useResendVerificationMutation()
+  const captcha = useTurnstileCaptcha()
   const [cooldownSeconds, setCooldownSeconds] = useState(0)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -44,14 +49,23 @@ export function ResendVerificationAction({
     if (!trimmed || cooldownSeconds > 0) {
       return
     }
+    if (captcha.enabled && !captcha.token) {
+      setErrorMessage("Please complete the security verification check.")
+      return
+    }
     setErrorMessage(null)
     try {
-      await resendMutation.mutateAsync({ email: trimmed })
+      await resendMutation.mutateAsync({
+        email: trimmed,
+        captchaToken: captcha.token ?? undefined,
+      })
+      captcha.reset()
       setCooldownSeconds(RESEND_COOLDOWN_SECONDS)
       notify.success("Verification email sent", {
         description: "Check your inbox or spam folder.",
       })
     } catch (error) {
+      captcha.reset()
       const parsed = parseApiError(error)
       if (
         parsed.code === API_ERROR_CODES.RATE_LIMIT_EXCEEDED ||
@@ -69,12 +83,25 @@ export function ResendVerificationAction({
 
   return (
     <div className="space-y-2.5">
+      <TurnstileWidget
+        enabled={captcha.enabled}
+        siteKey={captcha.siteKey}
+        action="resend_verification"
+        resetCounter={captcha.resetCounter}
+        onTokenChange={captcha.setToken}
+      />
+
       <Button
         type="button"
         variant={variant}
         size={size}
         className={className}
-        disabled={resendMutation.isPending || cooldownSeconds > 0 || !email.trim()}
+        disabled={
+          resendMutation.isPending ||
+          cooldownSeconds > 0 ||
+          !email.trim() ||
+          (captcha.enabled && !captcha.token)
+        }
         onClick={() => void handleResend()}
       >
         {resendMutation.isPending ? <Spinner /> : <SendIcon />}

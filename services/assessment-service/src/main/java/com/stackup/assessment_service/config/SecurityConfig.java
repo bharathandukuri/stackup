@@ -66,7 +66,8 @@ public class SecurityConfig {
                             "/auth/verify-email",
                             "/auth/resend-verification",
                             "/auth/forgot-password",
-                            "/auth/reset-password").permitAll();
+                            "/auth/reset-password",
+                            "/auth/captcha-config").permitAll();
                     if (environment.acceptsProfiles(Profiles.of("dev"))) {
                         auth.requestMatchers("/dev/mail/**").permitAll();
                     }

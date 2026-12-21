@@ -27,15 +27,23 @@ export interface MessageResponse {
   message: string
 }
 
+export interface CaptchaConfigResponse {
+  enabled: boolean
+  provider: string
+  siteKey: string | null
+}
+
 export interface LoginInput {
   email: string
   password: string
+  captchaToken?: string
 }
 
 export interface RegisterInput {
   email: string
   password: string
   fullName: string
+  captchaToken?: string
 }
 
 export interface VerifyEmailInput {
@@ -44,10 +52,12 @@ export interface VerifyEmailInput {
 
 export interface ResendVerificationInput {
   email: string
+  captchaToken?: string
 }
 
 export interface ForgotPasswordInput {
   email: string
+  captchaToken?: string
 }
 
 export interface ResetPasswordInput {
@@ -58,4 +68,5 @@ export interface ResetPasswordInput {
 export interface ChangePasswordInput {
   currentPassword: string
   newPassword: string
+  captchaToken?: string
 }

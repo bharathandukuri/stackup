@@ -21,6 +21,10 @@ import {
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
 import { ResendVerificationAction } from "@/features/auth/components/resend-verification-action"
+import {
+  TurnstileWidget,
+  useTurnstileCaptcha,
+} from "@/features/auth/components/turnstile-widget"
 import { useAuth } from "@/features/auth/context/auth-context"
 import {
   loginSchema,
@@ -60,6 +64,7 @@ function LoginPage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
   const [isAccountDisabled, setIsAccountDisabled] = useState(false)
+  const captcha = useTurnstileCaptcha()
 
   const form = useAppForm({
     defaultValues: DEFAULT_VALUES,
@@ -72,11 +77,16 @@ function LoginPage() {
       setSubmitError(null)
       setUnverifiedEmail(null)
       setIsAccountDisabled(false)
+      if (captcha.enabled && !captcha.token) {
+        setSubmitError("Please complete the security verification check.")
+        return
+      }
       const trimmedEmail = value.email.trim()
       try {
         const loggedInUser = await login({
           email: trimmedEmail,
           password: value.password,
+          captchaToken: captcha.token ?? undefined,
         })
         if (loggedInUser.mustChangePassword) {
           notify.info("Password update required", {
@@ -101,6 +111,7 @@ function LoginPage() {
           replace: true,
         })
       } catch (error) {
+        captcha.reset()
         const parsed = parseApiError(error)
 
         if (parsed.code === API_ERROR_CODES.VALIDATION_ERROR && parsed.fieldErrors) {
@@ -272,9 +283,18 @@ function LoginPage() {
                   </Alert>
                 )}
 
+                <TurnstileWidget
+                  enabled={captcha.enabled}
+                  siteKey={captcha.siteKey}
+                  action="login"
+                  resetCounter={captcha.resetCounter}
+                  onTokenChange={captcha.setToken}
+                />
+
                 <form.SubmitButton
                   size="lg"
                   className="w-full"
+                  disabled={captcha.enabled && !captcha.token}
                   loadingLabel="Signing in..."
                 >
                   <LogInIcon />

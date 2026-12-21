@@ -24,6 +24,10 @@ import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { Separator } from "@/components/ui/separator"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
 import { ResendVerificationAction } from "@/features/auth/components/resend-verification-action"
+import {
+  TurnstileWidget,
+  useTurnstileCaptcha,
+} from "@/features/auth/components/turnstile-widget"
 import { useAuth } from "@/features/auth/context/auth-context"
 import {
   registerSchema,
@@ -55,6 +59,7 @@ function RegisterPage() {
   const [pendingVerification, setPendingVerification] = useState<string | null>(
     null,
   )
+  const captcha = useTurnstileCaptcha()
 
   const form = useAppForm({
     defaultValues: DEFAULT_VALUES,
@@ -65,14 +70,21 @@ function RegisterPage() {
     },
     onSubmit: async ({ value }) => {
       setSubmitError(null)
+      if (captcha.enabled && !captcha.token) {
+        setSubmitError("Please complete the security verification check.")
+        return
+      }
       try {
         const res = await register({
           fullName: value.fullName.trim(),
           email: value.email.trim(),
           password: value.password,
+          captchaToken: captcha.token ?? undefined,
         })
+        captcha.reset()
         setPendingVerification(res.user.email)
       } catch (error) {
+        captcha.reset()
         const parsed = parseApiError(error)
 
         if (parsed.code === API_ERROR_CODES.EMAIL_ALREADY_EXISTS) {
@@ -271,9 +283,18 @@ function RegisterPage() {
                     </Alert>
                   )}
 
+                  <TurnstileWidget
+                    enabled={captcha.enabled}
+                    siteKey={captcha.siteKey}
+                    action="register"
+                    resetCounter={captcha.resetCounter}
+                    onTokenChange={captcha.setToken}
+                  />
+
                   <form.SubmitButton
                     size="lg"
                     className="w-full"
+                    disabled={captcha.enabled && !captcha.token}
                     loadingLabel="Creating account..."
                   >
                     <UserPlusIcon />

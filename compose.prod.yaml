@@ -57,6 +57,10 @@ services:
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-StackUp}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       MAIL_BASE_URL: ${MAIL_BASE_URL:-http://localhost}
+      CAPTCHA_ENABLED: ${CAPTCHA_ENABLED:-false}
+      CAPTCHA_SITE_KEY: ${CAPTCHA_SITE_KEY:-}
+      CAPTCHA_SECRET_KEY: ${CAPTCHA_SECRET_KEY:-}
+      CAPTCHA_FAIL_CLOSED: ${CAPTCHA_FAIL_CLOSED:-true}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness >/dev/null || exit 1"]
       interval: 10s

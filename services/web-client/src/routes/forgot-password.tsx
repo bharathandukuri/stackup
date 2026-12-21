@@ -18,6 +18,10 @@ import {
 } from "@/components/ui/card"
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
+import {
+  TurnstileWidget,
+  useTurnstileCaptcha,
+} from "@/features/auth/components/turnstile-widget"
 import { useForgotPasswordMutation } from "@/features/auth/hooks/use-auth-queries"
 import {
   forgotPasswordSchema,
@@ -44,6 +48,7 @@ function ForgotPasswordPage() {
   const forgotMutation = useForgotPasswordMutation()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const captcha = useTurnstileCaptcha()
 
   const form = useAppForm({
     defaultValues: DEFAULT_VALUES,
@@ -55,12 +60,19 @@ function ForgotPasswordPage() {
     onSubmit: async ({ value }) => {
       setSubmitError(null)
       setSuccessMessage(null)
+      if (captcha.enabled && !captcha.token) {
+        setSubmitError("Please complete the security verification check.")
+        return
+      }
       try {
         const res = await forgotMutation.mutateAsync({
           email: value.email.trim(),
+          captchaToken: captcha.token ?? undefined,
         })
+        captcha.reset()
         setSuccessMessage(res.message)
       } catch (error) {
+        captcha.reset()
         const parsed = parseApiError(error)
 
         if (parsed.code === API_ERROR_CODES.VALIDATION_ERROR && parsed.fieldErrors?.email) {
@@ -141,9 +153,18 @@ function ForgotPasswordPage() {
                   </Alert>
                 )}
 
+                <TurnstileWidget
+                  enabled={captcha.enabled}
+                  siteKey={captcha.siteKey}
+                  action="forgot_password"
+                  resetCounter={captcha.resetCounter}
+                  onTokenChange={captcha.setToken}
+                />
+
                 <form.SubmitButton
                   size="lg"
                   className="w-full"
+                  disabled={captcha.enabled && !captcha.token}
                   loadingLabel="Sending reset link..."
                 >
                   <SendIcon />

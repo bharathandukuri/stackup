@@ -1,6 +1,10 @@
 package com.stackup.assessment_service.config;
 
+import com.stackup.assessment_service.common.captcha.config.CaptchaProperties;
+import com.stackup.assessment_service.common.captcha.service.CaptchaService;
+import com.stackup.assessment_service.common.captcha.web.CaptchaInterceptor;
 import com.stackup.assessment_service.common.ratelimit.config.RateLimitProperties;
+import com.stackup.assessment_service.common.ratelimit.resolver.ClientIpResolver;
 import com.stackup.assessment_service.common.ratelimit.resolver.RateLimitKeyResolver;
 import com.stackup.assessment_service.common.ratelimit.resolver.UserOrIpKeyResolver;
 import com.stackup.assessment_service.common.ratelimit.service.RateLimitService;
@@ -19,9 +23,13 @@ import java.util.List;
 public class WebConfig implements WebMvcConfigurer {
 
     private final ObjectProvider<RateLimitInterceptor> rateLimitInterceptorProvider;
+    private final ObjectProvider<CaptchaInterceptor> captchaInterceptorProvider;
 
-    public WebConfig(ObjectProvider<RateLimitInterceptor> rateLimitInterceptorProvider) {
+    public WebConfig(
+            ObjectProvider<RateLimitInterceptor> rateLimitInterceptorProvider,
+            ObjectProvider<CaptchaInterceptor> captchaInterceptorProvider) {
         this.rateLimitInterceptorProvider = rateLimitInterceptorProvider;
+        this.captchaInterceptorProvider = captchaInterceptorProvider;
     }
 
     @Bean
@@ -40,11 +48,30 @@ public class WebConfig implements WebMvcConfigurer {
                 objectMapper);
     }
 
+    @Bean
+    @ConditionalOnBean(CaptchaService.class)
+    CaptchaInterceptor captchaInterceptor(
+            CaptchaProperties properties,
+            CaptchaService captchaService,
+            ClientIpResolver clientIpResolver,
+            ObjectMapper objectMapper) {
+        return new CaptchaInterceptor(properties, captchaService, clientIpResolver, objectMapper);
+    }
+
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         RateLimitInterceptor rateLimitInterceptor = rateLimitInterceptorProvider.getIfAvailable();
         if (rateLimitInterceptor != null) {
             registry.addInterceptor(rateLimitInterceptor)
+                    .order(0)
+                    .addPathPatterns("/**")
+                    .excludePathPatterns("/health", "/actuator/**", "/error");
+        }
+
+        CaptchaInterceptor captchaInterceptor = captchaInterceptorProvider.getIfAvailable();
+        if (captchaInterceptor != null) {
+            registry.addInterceptor(captchaInterceptor)
+                    .order(1)
                     .addPathPatterns("/**")
                     .excludePathPatterns("/health", "/actuator/**", "/error");
         }

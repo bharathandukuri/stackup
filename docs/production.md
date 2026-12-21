@@ -72,14 +72,23 @@ task prod:down                  # Remove containers/network (preserves postgres_
 task prod:clean                 # WARNING: removes containers AND deletes persistent volumes
 ```
 
-### Enabling HTTPS
+### Enabling HTTPS with `sslip.io` (Temporary Domain) or a Custom Domain
 
-By default (`SITE_ADDRESS=:80`), Caddy serves plain HTTP by IP. **Before enabling authentication, sessions, or cookies**, configure HTTPS:
+Refresh tokens are already issued with `HttpOnly; SameSite=Strict; Path=/api/auth` ([`RefreshCookieService.java`](../services/assessment-service/src/main/java/com/stackup/assessment_service/auth/service/RefreshCookieService.java)), and setting `COOKIE_SECURE=true` adds the `Secure` attribute so browsers only send them over HTTPS.
 
-1. Point a DNS `A` record at your server IP (or use `<public-ip>.sslip.io`).
-2. Set `SITE_ADDRESS=your.domain.com` in `.env.prod`.
-3. Ensure firewall / security group allows inbound TCP `80` and `443` (and optionally UDP `443` for HTTP/3).
-4. Recreate Caddy (`task prod:up`). Caddy provisions and renews Let's Encrypt certificates automatically, and Nginx passes Caddy's `X-Forwarded-Proto: https` header to Spring Boot.
+To enable automatic HTTPS using a temporary `sslip.io` domain (or your own domain):
+
+1. Compute your server's `sslip.io` hostname by replacing dots with dashes in its public IP (for example `203.0.113.10` → `203-0-113-10.sslip.io`; the [`EC2 Control`](../.github/workflows/ec2.yaml) workflow summary also prints this for your instance).
+2. Update `.env.prod` cleanly:
+   - `SITE_ADDRESS=203-0-113-10.sslip.io`
+   - `COOKIE_SECURE=true`
+   - `MAIL_BASE_URL=https://203-0-113-10.sslip.io`
+   - `CORS_ALLOWED_ORIGIN=https://203-0-113-10.sslip.io`
+3. If Cloudflare Turnstile is enabled (`CAPTCHA_ENABLED=true`), add `203-0-113-10.sslip.io` to **Hostname Management** on your Turnstile widget in Cloudflare.
+4. Ensure your firewall / EC2 security group allows inbound TCP `80` and `443` (and optionally UDP `443` for HTTP/3).
+5. Recreate Caddy (`task prod:up`). Caddy obtains and renews Let's Encrypt certificates automatically, redirects HTTP → HTTPS, and passes `X-Forwarded-Proto: https` through Nginx to Spring Boot.
+
+> Note: If an EC2 instance does not use an Elastic IP, its public IP (and therefore its `sslip.io` hostname) changes after an EC2 stop/start cycle. You can set `AUTO_SSLIP=true` in `/opt/stackup/.env.prod` so [`ec2-deploy.sh`](../.github/workflows/deploy/scripts/ec2-deploy.sh) refreshes `SITE_ADDRESS`, `MAIL_BASE_URL`, `CORS_ALLOWED_ORIGIN`, and `COOKIE_SECURE=true` automatically on deploy.
 
 ---
 

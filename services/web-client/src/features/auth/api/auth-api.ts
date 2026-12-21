@@ -1,5 +1,6 @@
 import type {
   AuthResponse,
+  CaptchaConfigResponse,
   ChangePasswordInput,
   ForgotPasswordInput,
   LoginInput,
@@ -13,18 +14,36 @@ import type {
 } from "@/features/auth/types/auth"
 import apiClient from "@/lib/api-client"
 
-export async function registerApi(
-  input: RegisterInput,
-): Promise<RegisterResponse> {
-  const { data } = await apiClient.post<RegisterResponse>(
-    "/auth/register",
-    input,
+function captchaHeaders(captchaToken?: string) {
+  return captchaToken ? { "X-Captcha-Token": captchaToken } : undefined
+}
+
+export async function getCaptchaConfigApi(): Promise<CaptchaConfigResponse> {
+  const { data } = await apiClient.get<CaptchaConfigResponse>(
+    "/auth/captcha-config",
   )
   return data
 }
 
-export async function loginApi(input: LoginInput): Promise<AuthResponse> {
-  const { data } = await apiClient.post<AuthResponse>("/auth/login", input)
+export async function registerApi({
+  captchaToken,
+  ...payload
+}: RegisterInput): Promise<RegisterResponse> {
+  const { data } = await apiClient.post<RegisterResponse>(
+    "/auth/register",
+    payload,
+    { headers: captchaHeaders(captchaToken) },
+  )
+  return data
+}
+
+export async function loginApi({
+  captchaToken,
+  ...payload
+}: LoginInput): Promise<AuthResponse> {
+  const { data } = await apiClient.post<AuthResponse>("/auth/login", payload, {
+    headers: captchaHeaders(captchaToken),
+  })
   return data
 }
 
@@ -32,22 +51,26 @@ export async function verifyEmailApi(input: VerifyEmailInput): Promise<void> {
   await apiClient.post("/auth/verify-email", input)
 }
 
-export async function resendVerificationApi(
-  input: ResendVerificationInput,
-): Promise<MessageResponse> {
+export async function resendVerificationApi({
+  captchaToken,
+  ...payload
+}: ResendVerificationInput): Promise<MessageResponse> {
   const { data } = await apiClient.post<MessageResponse>(
     "/auth/resend-verification",
-    input,
+    payload,
+    { headers: captchaHeaders(captchaToken) },
   )
   return data
 }
 
-export async function forgotPasswordApi(
-  input: ForgotPasswordInput,
-): Promise<MessageResponse> {
+export async function forgotPasswordApi({
+  captchaToken,
+  ...payload
+}: ForgotPasswordInput): Promise<MessageResponse> {
   const { data } = await apiClient.post<MessageResponse>(
     "/auth/forgot-password",
-    input,
+    payload,
+    { headers: captchaHeaders(captchaToken) },
   )
   return data
 }
@@ -58,12 +81,14 @@ export async function resetPasswordApi(
   await apiClient.post("/auth/reset-password", input)
 }
 
-export async function changePasswordApi(
-  input: ChangePasswordInput,
-): Promise<AuthResponse> {
+export async function changePasswordApi({
+  captchaToken,
+  ...payload
+}: ChangePasswordInput): Promise<AuthResponse> {
   const { data } = await apiClient.post<AuthResponse>(
     "/auth/change-password",
-    input,
+    payload,
+    { headers: captchaHeaders(captchaToken) },
   )
   return data
 }

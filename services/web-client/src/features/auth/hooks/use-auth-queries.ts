@@ -8,6 +8,7 @@ import {
 import {
   changePasswordApi,
   forgotPasswordApi,
+  getCaptchaConfigApi,
   getMeApi,
   loginApi,
   logoutApi,
@@ -107,6 +108,17 @@ export function useMeQuery(enabled = true) {
     queryKey: queryKeys.auth.me,
     queryFn: getMeApi,
     enabled,
+  })
+}
+
+export function useCaptchaConfigQuery() {
+  return useQuery({
+    queryKey: queryKeys.auth.captchaConfig,
+    queryFn: getCaptchaConfigApi,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: 1,
+    refetchOnWindowFocus: false,
   })
 }
 

@@ -76,10 +76,17 @@ jobs:
 
           echo "State: $state"
           echo "Public IP: ${public_ip:-None}"
+          if [ -n "${public_ip:-}" ] && [ "$public_ip" != "None" ]; then
+            sslip_host="${public_ip//./-}.sslip.io"
+            echo "sslip.io URL: https://$sslip_host"
+          fi
 
           {
             echo "### EC2 Instance ($ACTION)"
             echo "- **Instance ID:** \`$INSTANCE_ID\`"
             echo "- **State:** \`$state\`"
             echo "- **Public IP:** \`${public_ip:-None}\`"
+            if [ -n "${public_ip:-}" ] && [ "$public_ip" != "None" ]; then
+              echo "- **Temporary sslip.io domain:** \`${public_ip//./-}.sslip.io\` (\`https://${public_ip//./-}.sslip.io\`)"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

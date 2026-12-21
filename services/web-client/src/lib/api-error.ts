@@ -12,6 +12,7 @@ export const API_ERROR_CODES = {
   ACCESS_DENIED: "ACCESS_DENIED",
   RESOURCE_NOT_FOUND: "RESOURCE_NOT_FOUND",
   BAD_REQUEST: "BAD_REQUEST",
+  CAPTCHA_FAILED: "CAPTCHA_FAILED",
   RATE_LIMIT_EXCEEDED: "RATE_LIMIT_EXCEEDED",
   SERVICE_UNAVAILABLE: "SERVICE_UNAVAILABLE",
 } as const
@@ -64,6 +65,8 @@ function getFallbackMessageForCode(
       return "The requested resource was not found."
     case API_ERROR_CODES.BAD_REQUEST:
       return "Invalid request."
+    case API_ERROR_CODES.CAPTCHA_FAILED:
+      return "Please complete the security verification challenge."
     case API_ERROR_CODES.RATE_LIMIT_EXCEEDED:
       return "Too many requests. Please wait a moment and try again."
     case API_ERROR_CODES.SERVICE_UNAVAILABLE:

@@ -12,6 +12,7 @@ import com.stackup.assessment_service.auth.dto.ResetPasswordRequest;
 import com.stackup.assessment_service.auth.dto.VerifyEmailRequest;
 import com.stackup.assessment_service.auth.service.AuthService;
 import com.stackup.assessment_service.auth.service.RefreshCookieService;
+import com.stackup.assessment_service.common.captcha.annotation.VerifyCaptcha;
 import com.stackup.assessment_service.common.ratelimit.annotation.RateLimit;
 import com.stackup.assessment_service.common.ratelimit.model.RateLimitAlgorithm;
 import com.stackup.assessment_service.common.ratelimit.model.RateLimitFailMode;
@@ -49,6 +50,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
+    @VerifyCaptcha(action = "register")
     @RateLimit(
             name = "auth-register",
             algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
@@ -62,6 +64,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
+    @VerifyCaptcha(action = "login")
     @RateLimit(
             name = "auth-login-email",
             algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
@@ -101,6 +104,7 @@ public class AuthController {
     }
 
     @PostMapping("/resend-verification")
+    @VerifyCaptcha(action = "resend_verification")
     @RateLimit(
             name = "auth-resend-verification-email",
             algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
@@ -125,6 +129,7 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password")
+    @VerifyCaptcha(action = "forgot_password")
     @RateLimit(
             name = "auth-forgot-password-email",
             algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
@@ -162,6 +167,7 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
+    @VerifyCaptcha(action = "change_password")
     @RateLimit(
             name = "auth-change-password",
             algorithm = RateLimitAlgorithm.SLIDING_WINDOW,

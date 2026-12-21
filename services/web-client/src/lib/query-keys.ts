@@ -4,6 +4,7 @@ export const queryKeys = {
     root: ["auth"] as const,
     session: ["auth", "session"] as const,
     me: ["auth", "me"] as const,
+    captchaConfig: ["auth", "captcha-config"] as const,
   },
   users: {
     root: ["users"] as const,
