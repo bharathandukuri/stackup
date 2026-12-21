@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/bharathandukuri/stackup/compare/v0.3.0...v0.3.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ci:** make ec2-deploy.sh POSIX sh compatible for AWS SSM ([#18](https://github.com/bharathandukuri/stackup/issues/18)) ([1195241](https://github.com/bharathandukuri/stackup/commit/119524125b21386219fbc61f83b93ce47072e68f01ef35b0684eab3c7b34f571))
+
 ## [0.3.0](https://github.com/bharathandukuri/stackup/compare/v0.2.2...v0.3.0) (2026-12-21)
 
 
