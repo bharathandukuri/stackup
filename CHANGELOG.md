@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/bharathandukuri/stackup/compare/v0.3.1...v0.3.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deploy:** run ec2-deploy via bash with env checks and failure logs ([#20](https://github.com/bharathandukuri/stackup/issues/20)) ([a67b03a](https://github.com/bharathandukuri/stackup/commit/a67b03a16996d1273cdcc5f37e700a643447d92d2491622972faa697d4f06b78))
+
 ## [0.3.1](https://github.com/bharathandukuri/stackup/compare/v0.3.0...v0.3.1) (2026-12-21)
 
 
