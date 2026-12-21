@@ -64,6 +64,7 @@ function LoginPage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
   const [isAccountDisabled, setIsAccountDisabled] = useState(false)
+  const [captchaRequired, setCaptchaRequired] = useState(false)
   const captcha = useTurnstileCaptcha()
 
   const form = useAppForm({
@@ -77,7 +78,7 @@ function LoginPage() {
       setSubmitError(null)
       setUnverifiedEmail(null)
       setIsAccountDisabled(false)
-      if (captcha.enabled && !captcha.token) {
+      if (captchaRequired && captcha.enabled && !captcha.token) {
         setSubmitError("Please complete the security verification check.")
         return
       }
@@ -86,8 +87,9 @@ function LoginPage() {
         const loggedInUser = await login({
           email: trimmedEmail,
           password: value.password,
-          captchaToken: captcha.token ?? undefined,
+          captchaToken: captchaRequired ? (captcha.token ?? undefined) : undefined,
         })
+        setCaptchaRequired(false)
         if (loggedInUser.mustChangePassword) {
           notify.info("Password update required", {
             description: "Please replace the default password to continue.",
@@ -111,8 +113,14 @@ function LoginPage() {
           replace: true,
         })
       } catch (error) {
-        captcha.reset()
         const parsed = parseApiError(error)
+        const shouldRequireCaptcha = Boolean(parsed.captchaRequired)
+        if (shouldRequireCaptcha) {
+          setCaptchaRequired(true)
+        }
+        if (captchaRequired || shouldRequireCaptcha) {
+          captcha.reset()
+        }
 
         if (parsed.code === API_ERROR_CODES.VALIDATION_ERROR && parsed.fieldErrors) {
           for (const fieldName of ["email", "password"] as const) {
@@ -283,18 +291,20 @@ function LoginPage() {
                   </Alert>
                 )}
 
-                <TurnstileWidget
-                  enabled={captcha.enabled}
-                  siteKey={captcha.siteKey}
-                  action="login"
-                  resetCounter={captcha.resetCounter}
-                  onTokenChange={captcha.setToken}
-                />
+                {captchaRequired && captcha.enabled && (
+                  <TurnstileWidget
+                    enabled={captcha.enabled}
+                    siteKey={captcha.siteKey}
+                    action="login"
+                    resetCounter={captcha.resetCounter}
+                    onTokenChange={captcha.setToken}
+                  />
+                )}
 
                 <form.SubmitButton
                   size="lg"
                   className="w-full"
-                  disabled={captcha.enabled && !captcha.token}
+                  disabled={captchaRequired && captcha.enabled && !captcha.token}
                   loadingLabel="Signing in..."
                 >
                   <LogInIcon />

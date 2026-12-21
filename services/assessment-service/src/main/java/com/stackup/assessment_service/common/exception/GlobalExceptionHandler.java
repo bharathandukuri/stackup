@@ -3,6 +3,7 @@ package com.stackup.assessment_service.common.exception;
 import com.stackup.assessment_service.auth.exception.EmailNotVerifiedException;
 import com.stackup.assessment_service.auth.exception.InvalidActionTokenException;
 import com.stackup.assessment_service.auth.exception.InvalidRefreshTokenException;
+import com.stackup.assessment_service.common.captcha.service.AdaptiveLoginCaptchaService;
 import com.stackup.assessment_service.user.exception.EmailAlreadyExistsException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -65,15 +66,24 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiErrorResponse> handleAuthenticationException(
             AuthenticationException ex, HttpServletRequest request) {
+        boolean captchaRequired = Boolean.TRUE.equals(
+                request.getAttribute(AdaptiveLoginCaptchaService.CAPTCHA_REQUIRED_ATTR));
         if (ex instanceof DisabledException) {
-            return build(HttpStatus.UNAUTHORIZED, ErrorCode.ACCOUNT_DISABLED, "Account is disabled", request, null);
+            return build(
+                    HttpStatus.UNAUTHORIZED,
+                    ErrorCode.ACCOUNT_DISABLED,
+                    "Account is disabled",
+                    request,
+                    null,
+                    captchaRequired);
         }
         return build(
                 HttpStatus.UNAUTHORIZED,
                 ErrorCode.INVALID_CREDENTIALS,
                 "Invalid email or password",
                 request,
-                null);
+                null,
+                captchaRequired);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -107,15 +117,34 @@ public class GlobalExceptionHandler {
             String message,
             HttpServletRequest request,
             Map<String, String> fieldErrors) {
-        ApiErrorResponse body = fieldErrors == null
-                ? ApiErrorResponse.of(status.value(), status.getReasonPhrase(), code, message, request.getRequestURI())
-                : ApiErrorResponse.validation(
-                        status.value(),
-                        status.getReasonPhrase(),
-                        code,
-                        message,
-                        request.getRequestURI(),
-                        fieldErrors);
+        return build(status, code, message, request, fieldErrors, false);
+    }
+
+    private ResponseEntity<ApiErrorResponse> build(
+            HttpStatus status,
+            ErrorCode code,
+            String message,
+            HttpServletRequest request,
+            Map<String, String> fieldErrors,
+            boolean captchaRequired) {
+        ApiErrorResponse body;
+        if (fieldErrors != null) {
+            body = ApiErrorResponse.validation(
+                    status.value(),
+                    status.getReasonPhrase(),
+                    code,
+                    message,
+                    request.getRequestURI(),
+                    fieldErrors);
+        } else {
+            body = ApiErrorResponse.withCaptchaRequired(
+                    status.value(),
+                    status.getReasonPhrase(),
+                    code,
+                    message,
+                    request.getRequestURI(),
+                    captchaRequired);
+        }
         return ResponseEntity.status(status).body(body);
     }
 }

@@ -16,5 +16,12 @@ public record RegisterRequest(
 
         @NotBlank(message = "Full name is required")
         @Size(max = 120, message = "Full name must be at most 120 characters")
-        String fullName
-) {}
+        String fullName,
+
+        @Size(max = 255)
+        String website
+) {
+    public RegisterRequest(String email, String password, String fullName) {
+        this(email, password, fullName, null);
+    }
+}

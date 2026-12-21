@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { AlertCircleIcon, SendIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -33,6 +33,8 @@ export function ResendVerificationAction({
   const captcha = useTurnstileCaptcha()
   const [cooldownSeconds, setCooldownSeconds] = useState(0)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [showCaptcha, setShowCaptcha] = useState(false)
+  const pendingAutoSendRef = useRef(false)
 
   useEffect(() => {
     if (cooldownSeconds <= 0) {
@@ -44,28 +46,27 @@ export function ResendVerificationAction({
     return () => window.clearInterval(timer)
   }, [cooldownSeconds])
 
-  const handleResend = async () => {
+  const submitResend = async (captchaToken?: string) => {
     const trimmed = email.trim()
     if (!trimmed || cooldownSeconds > 0) {
-      return
-    }
-    if (captcha.enabled && !captcha.token) {
-      setErrorMessage("Please complete the security verification check.")
       return
     }
     setErrorMessage(null)
     try {
       await resendMutation.mutateAsync({
         email: trimmed,
-        captchaToken: captcha.token ?? undefined,
+        captchaToken,
       })
       captcha.reset()
+      pendingAutoSendRef.current = false
+      setShowCaptcha(false)
       setCooldownSeconds(RESEND_COOLDOWN_SECONDS)
       notify.success("Verification email sent", {
         description: "Check your inbox or spam folder.",
       })
     } catch (error) {
       captcha.reset()
+      pendingAutoSendRef.current = false
       const parsed = parseApiError(error)
       if (
         parsed.code === API_ERROR_CODES.RATE_LIMIT_EXCEEDED ||
@@ -81,15 +82,45 @@ export function ResendVerificationAction({
     }
   }
 
+  const handleTurnstileTokenChange = (nextToken: string | null) => {
+    captcha.setToken(nextToken)
+    if (nextToken && pendingAutoSendRef.current && !resendMutation.isPending) {
+      pendingAutoSendRef.current = false
+      void submitResend(nextToken)
+    }
+  }
+
+  const handleResendClick = () => {
+    const trimmed = email.trim()
+    if (!trimmed || cooldownSeconds > 0 || resendMutation.isPending) {
+      return
+    }
+    if (!captcha.enabled) {
+      void submitResend(undefined)
+      return
+    }
+    if (captcha.token) {
+      void submitResend(captcha.token)
+      return
+    }
+    setErrorMessage(null)
+    pendingAutoSendRef.current = true
+    setShowCaptcha(true)
+  }
+
+  const isWaitingForWidget = showCaptcha && captcha.enabled && !captcha.token
+
   return (
     <div className="space-y-2.5">
-      <TurnstileWidget
-        enabled={captcha.enabled}
-        siteKey={captcha.siteKey}
-        action="resend_verification"
-        resetCounter={captcha.resetCounter}
-        onTokenChange={captcha.setToken}
-      />
+      {showCaptcha && captcha.enabled && (
+        <TurnstileWidget
+          enabled={captcha.enabled}
+          siteKey={captcha.siteKey}
+          action="resend_verification"
+          resetCounter={captcha.resetCounter}
+          onTokenChange={handleTurnstileTokenChange}
+        />
+      )}
 
       <Button
         type="button"
@@ -100,16 +131,18 @@ export function ResendVerificationAction({
           resendMutation.isPending ||
           cooldownSeconds > 0 ||
           !email.trim() ||
-          (captcha.enabled && !captcha.token)
+          isWaitingForWidget
         }
-        onClick={() => void handleResend()}
+        onClick={handleResendClick}
       >
         {resendMutation.isPending ? <Spinner /> : <SendIcon />}
         {resendMutation.isPending
           ? "Sending..."
-          : cooldownSeconds > 0
-            ? `Resend available in ${cooldownSeconds}s`
-            : "Resend verification email"}
+          : isWaitingForWidget
+            ? "Verifying..."
+            : cooldownSeconds > 0
+              ? `Resend available in ${cooldownSeconds}s`
+              : "Resend verification email"}
       </Button>
 
       {errorMessage && (

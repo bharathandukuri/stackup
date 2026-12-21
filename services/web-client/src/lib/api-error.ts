@@ -28,6 +28,7 @@ export interface ApiErrorPayload {
   path: string
   timestamp: string
   fieldErrors?: Record<string, string>
+  captchaRequired?: boolean
 }
 
 export interface ParsedApiError {
@@ -35,6 +36,7 @@ export interface ParsedApiError {
   code?: ApiErrorCode | string
   message: string
   fieldErrors?: Record<string, string>
+  captchaRequired?: boolean
   retryAfterSeconds?: number
   isUnauthorized: boolean
   isNetworkError: boolean
@@ -119,6 +121,9 @@ export function parseApiError(error: unknown): ParsedApiError {
       code,
       message,
       fieldErrors: payload?.fieldErrors,
+      captchaRequired:
+        Boolean(payload?.captchaRequired) ||
+        code === API_ERROR_CODES.CAPTCHA_FAILED,
       retryAfterSeconds,
       isUnauthorized,
       isNetworkError,

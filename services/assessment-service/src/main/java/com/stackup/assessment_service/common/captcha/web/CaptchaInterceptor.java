@@ -3,9 +3,11 @@ package com.stackup.assessment_service.common.captcha.web;
 import com.stackup.assessment_service.common.captcha.annotation.VerifyCaptcha;
 import com.stackup.assessment_service.common.captcha.config.CaptchaProperties;
 import com.stackup.assessment_service.common.captcha.model.CaptchaVerificationResult;
+import com.stackup.assessment_service.common.captcha.service.AdaptiveLoginCaptchaService;
 import com.stackup.assessment_service.common.captcha.service.CaptchaService;
 import com.stackup.assessment_service.common.exception.ApiErrorResponse;
 import com.stackup.assessment_service.common.ratelimit.resolver.ClientIpResolver;
+import com.stackup.assessment_service.common.ratelimit.resolver.NormalizedLoginEmailKeyResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
@@ -28,16 +30,19 @@ public class CaptchaInterceptor implements HandlerInterceptor {
 
     private final CaptchaProperties properties;
     private final CaptchaService captchaService;
+    private final AdaptiveLoginCaptchaService adaptiveLoginCaptchaService;
     private final ClientIpResolver clientIpResolver;
     private final ObjectMapper objectMapper;
 
     public CaptchaInterceptor(
             CaptchaProperties properties,
             CaptchaService captchaService,
+            AdaptiveLoginCaptchaService adaptiveLoginCaptchaService,
             ClientIpResolver clientIpResolver,
             ObjectMapper objectMapper) {
         this.properties = properties;
         this.captchaService = captchaService;
+        this.adaptiveLoginCaptchaService = adaptiveLoginCaptchaService;
         this.clientIpResolver = clientIpResolver;
         this.objectMapper = objectMapper;
     }
@@ -58,29 +63,39 @@ public class CaptchaInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        String token = request.getHeader(CAPTCHA_HEADER);
         String clientIp = clientIpResolver.resolve(request);
+        if (annotation.adaptive()) {
+            String email = NormalizedLoginEmailKeyResolver.extractNormalizedEmail(request, objectMapper)
+                    .orElse(null);
+            if (!adaptiveLoginCaptchaService.isCaptchaRequired(clientIp, email)) {
+                return true;
+            }
+        }
+
+        String token = request.getHeader(CAPTCHA_HEADER);
         CaptchaVerificationResult result = captchaService.verify(token, clientIp, annotation.action());
 
         if (result.allowed()) {
             return true;
         }
 
-        writeRejectedResponse(request, response, result);
+        writeRejectedResponse(request, response, result, annotation.adaptive());
         return false;
     }
 
     private void writeRejectedResponse(
             HttpServletRequest request,
             HttpServletResponse response,
-            CaptchaVerificationResult result) throws IOException {
+            CaptchaVerificationResult result,
+            boolean adaptive) throws IOException {
         HttpStatus status = result.rejectionStatus();
-        ApiErrorResponse body = ApiErrorResponse.of(
+        ApiErrorResponse body = ApiErrorResponse.withCaptchaRequired(
                 status.value(),
                 status.getReasonPhrase(),
                 result.errorCode(),
                 result.message(),
-                request.getRequestURI());
+                request.getRequestURI(),
+                adaptive);
 
         response.setStatus(status.value());
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());

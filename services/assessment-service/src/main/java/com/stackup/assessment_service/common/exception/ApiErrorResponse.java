@@ -13,11 +13,25 @@ public record ApiErrorResponse(
         String message,
         String path,
         Instant timestamp,
-        Map<String, String> fieldErrors
+        Map<String, String> fieldErrors,
+        Boolean captchaRequired
 ) {
     public static ApiErrorResponse of(
             int status, String error, ErrorCode code, String message, String path) {
-        return new ApiErrorResponse(status, error, code, message, path, Instant.now(), null);
+        return new ApiErrorResponse(status, error, code, message, path, Instant.now(), null, null);
+    }
+
+    public static ApiErrorResponse withCaptchaRequired(
+            int status, String error, ErrorCode code, String message, String path, boolean captchaRequired) {
+        return new ApiErrorResponse(
+                status,
+                error,
+                code,
+                message,
+                path,
+                Instant.now(),
+                null,
+                captchaRequired ? Boolean.TRUE : null);
     }
 
     public static ApiErrorResponse validation(
@@ -27,6 +41,6 @@ public record ApiErrorResponse(
             String message,
             String path,
             Map<String, String> fieldErrors) {
-        return new ApiErrorResponse(status, error, code, message, path, Instant.now(), fieldErrors);
+        return new ApiErrorResponse(status, error, code, message, path, Instant.now(), fieldErrors, null);
     }
 }

@@ -43,6 +43,7 @@ export interface RegisterInput {
   email: string
   password: string
   fullName: string
+  website?: string
   captchaToken?: string
 }
 
@@ -57,6 +58,7 @@ export interface ResendVerificationInput {
 
 export interface ForgotPasswordInput {
   email: string
+  website?: string
   captchaToken?: string
 }
 
@@ -68,5 +70,4 @@ export interface ResetPasswordInput {
 export interface ChangePasswordInput {
   currentPassword: string
   newPassword: string
-  captchaToken?: string
 }

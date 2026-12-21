@@ -21,10 +21,6 @@ import {
 } from "@/components/ui/card"
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
-import {
-  TurnstileWidget,
-  useTurnstileCaptcha,
-} from "@/features/auth/components/turnstile-widget"
 import { useAuth } from "@/features/auth/context/auth-context"
 import { useChangePasswordMutation } from "@/features/auth/hooks/use-auth-queries"
 import {
@@ -68,7 +64,6 @@ function ChangePasswordPage() {
   const changePasswordMutation = useChangePasswordMutation()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const isForced = Boolean(user?.mustChangePassword)
-  const captcha = useTurnstileCaptcha()
 
   const form = useAppForm({
     defaultValues: DEFAULT_VALUES,
@@ -79,15 +74,10 @@ function ChangePasswordPage() {
     },
     onSubmit: async ({ value }) => {
       setSubmitError(null)
-      if (captcha.enabled && !captcha.token) {
-        setSubmitError("Please complete the security verification check.")
-        return
-      }
       try {
         await changePasswordMutation.mutateAsync({
           currentPassword: value.currentPassword,
           newPassword: value.newPassword,
-          captchaToken: captcha.token ?? undefined,
         })
         notify.success("Password updated", {
           description: "Your new password is active.",
@@ -100,7 +90,6 @@ function ChangePasswordPage() {
           replace: true,
         })
       } catch (error) {
-        captcha.reset()
         const parsed = parseApiError(error)
 
         if (parsed.code === API_ERROR_CODES.VALIDATION_ERROR && parsed.fieldErrors) {
@@ -236,18 +225,9 @@ function ChangePasswordPage() {
                   </Alert>
                 )}
 
-                <TurnstileWidget
-                  enabled={captcha.enabled}
-                  siteKey={captcha.siteKey}
-                  action="change_password"
-                  resetCounter={captcha.resetCounter}
-                  onTokenChange={captcha.setToken}
-                />
-
                 <form.SubmitButton
                   size="lg"
                   className="w-full"
-                  disabled={captcha.enabled && !captcha.token}
                   loadingLabel="Updating password..."
                 >
                   <KeyRoundIcon />

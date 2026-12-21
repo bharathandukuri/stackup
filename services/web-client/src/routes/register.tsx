@@ -23,6 +23,7 @@ import {
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { Separator } from "@/components/ui/separator"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
+import { HoneypotField } from "@/features/auth/components/honeypot-field"
 import { ResendVerificationAction } from "@/features/auth/components/resend-verification-action"
 import {
   TurnstileWidget,
@@ -59,6 +60,7 @@ function RegisterPage() {
   const [pendingVerification, setPendingVerification] = useState<string | null>(
     null,
   )
+  const [honeypot, setHoneypot] = useState("")
   const captcha = useTurnstileCaptcha()
 
   const form = useAppForm({
@@ -79,6 +81,7 @@ function RegisterPage() {
           fullName: value.fullName.trim(),
           email: value.email.trim(),
           password: value.password,
+          website: honeypot || undefined,
           captchaToken: captcha.token ?? undefined,
         })
         captcha.reset()
@@ -220,6 +223,8 @@ function RegisterPage() {
                     void form.handleSubmit()
                   }}
                 >
+                  <HoneypotField value={honeypot} onChange={setHoneypot} />
+
                   <FieldSet>
                     <FieldGroup className="gap-4">
                       <form.AppField name="fullName">

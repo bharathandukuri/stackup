@@ -172,6 +172,19 @@ class AuthServiceTest {
     }
 
     @Test
+    void registerRejectsHoneypotRequestsWithoutTouchingRepositoriesOrEmail() {
+        RegisterRequest request = new RegisterRequest(
+                "bot@example.com", "StrongPass123!", "Bot", "https://spam.example.com");
+
+        assertThatThrownBy(() -> authService.register(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid registration");
+
+        verifyNoInteractions(userRepository, passwordEncoder, jwtService, refreshTokenService, oneTimeTokenService,
+                eventPublisher);
+    }
+
+    @Test
     void loginAuthenticatesVerifiedUserAndRejectsUnverifiedUser() {
         UUID userId = UUID.randomUUID();
         User verifiedUser = buildUser(userId, "bob@example.com", Role.CREATOR, true, true);

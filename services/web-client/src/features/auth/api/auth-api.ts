@@ -81,14 +81,12 @@ export async function resetPasswordApi(
   await apiClient.post("/auth/reset-password", input)
 }
 
-export async function changePasswordApi({
-  captchaToken,
-  ...payload
-}: ChangePasswordInput): Promise<AuthResponse> {
+export async function changePasswordApi(
+  input: ChangePasswordInput,
+): Promise<AuthResponse> {
   const { data } = await apiClient.post<AuthResponse>(
     "/auth/change-password",
-    payload,
-    { headers: captchaHeaders(captchaToken) },
+    input,
   )
   return data
 }
