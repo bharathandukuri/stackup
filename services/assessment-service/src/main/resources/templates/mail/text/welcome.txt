@@ -1,0 +1,9 @@
+Welcome, [(${fullName})]!
+
+Your [(${appName})] account has been created and is ready to use.
+
+Open your dashboard:
+[(${dashboardUrl})]
+
+--
+[(${appName})] ([(${baseUrl})])

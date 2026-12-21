@@ -120,11 +120,100 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    --cursor-x: 50vw;
+    --cursor-y: 25vh;
+    --trail-x: 50vw;
+    --trail-y: 25vh;
+    --cursor-active: 0;
+    --grid-line: color-mix(in oklch, var(--primary) 8%, transparent);
+    --grid-line-focus: color-mix(in oklch, var(--primary) 24%, transparent);
+    --grid-glow: color-mix(in oklch, var(--primary) 10%, transparent);
+    --cursor-glow: color-mix(in oklch, var(--primary) 20%, transparent);
+    --trail-glow: color-mix(in oklch, var(--primary) 15%, transparent);
+    background-image:
+      radial-gradient(ellipse 85% 55% at 50% -10%, var(--grid-glow), transparent 70%),
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 100% 100%, 32px 32px, 32px 32px;
+    background-attachment: fixed;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: var(--cursor-active);
+    transition: opacity 420ms ease;
+    background-image:
+      linear-gradient(to right, var(--grid-line-focus) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line-focus) 1px, transparent 1px);
+    background-size: 32px 32px, 32px 32px;
+    mask-image:
+      radial-gradient(
+        260px circle at var(--cursor-x) var(--cursor-y),
+        black 0%,
+        transparent 75%
+      ),
+      radial-gradient(
+        340px circle at var(--trail-x) var(--trail-y),
+        rgb(0 0 0 / 0.55) 0%,
+        transparent 78%
+      );
+    -webkit-mask-image:
+      radial-gradient(
+        260px circle at var(--cursor-x) var(--cursor-y),
+        black 0%,
+        transparent 75%
+      ),
+      radial-gradient(
+        340px circle at var(--trail-x) var(--trail-y),
+        rgb(0 0 0 / 0.55) 0%,
+        transparent 78%
+      );
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: var(--cursor-active);
+    transition: opacity 480ms ease;
+    filter: blur(44px);
+    background-image:
+      radial-gradient(
+        240px 210px at var(--cursor-x) var(--cursor-y),
+        var(--cursor-glow),
+        transparent 72%
+      ),
+      radial-gradient(
+        320px 280px at var(--trail-x) var(--trail-y),
+        var(--trail-glow),
+        transparent 76%
+      );
+  }
+  #root {
+    position: relative;
+    z-index: 1;
+  }
+  .dark body {
+    --grid-line: color-mix(in oklch, var(--primary) 13%, transparent);
+    --grid-line-focus: color-mix(in oklch, var(--primary) 30%, transparent);
+    --grid-glow: color-mix(in oklch, var(--primary) 14%, transparent);
+    --cursor-glow: color-mix(in oklch, var(--primary) 26%, transparent);
+    --trail-glow: color-mix(in oklch, var(--primary) 18%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body::before,
+    body::after {
+      display: none;
     }
+  }
   html {
     @apply font-sans;
-    }
+  }
 }

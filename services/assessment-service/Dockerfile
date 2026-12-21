@@ -1,18 +1,16 @@
-FROM eclipse-temurin:25-jdk AS builder
+FROM maven:3.10.3-eclipse-temurin-25 AS builder
 
 WORKDIR /app
 
-COPY pom.xml mvnw ./
-COPY .mvn .mvn
+COPY pom.xml ./
 
-RUN chmod +x mvnw
 RUN --mount=type=cache,target=/root/.m2 \
-    ./mvnw -B --no-transfer-progress dependency:resolve dependency:resolve-plugins
+    mvn -B --no-transfer-progress dependency:resolve dependency:resolve-plugins
 
 COPY src ./src
 
 RUN --mount=type=cache,target=/root/.m2 \
-    ./mvnw -B --no-transfer-progress clean package -DskipTests
+    mvn -B --no-transfer-progress clean package -DskipTests
 
 
 FROM eclipse-temurin:25-jre-alpine AS runner

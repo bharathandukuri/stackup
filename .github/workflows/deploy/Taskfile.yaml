@@ -84,6 +84,7 @@ tasks:
         export IMAGE_TAG='${IMAGE_TAG}'
         export COMPOSE_REF='${COMPOSE_REF}'
         export RAW_URL='https://raw.githubusercontent.com/${REPO}'
+        export PUBLIC_IP='${public_ip:-}'
         EOF
           cat "{{.TASKFILE_DIR}}/scripts/ec2-deploy.sh"
         )"

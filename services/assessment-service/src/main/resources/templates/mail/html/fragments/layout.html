@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en" th:fragment="html(title, preheader, body)">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title th:text="${title}">StackUp</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" />
+</head>
+<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;" th:text="${preheader}"></div>
+
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f4f5;padding:36px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;box-shadow:0 2px 8px rgba(24,24,27,0.04);">
+          <tr>
+            <td style="height:4px;background-color:#db2777;background-image:linear-gradient(90deg,#db2777 0%,#9d174d 100%);font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+
+          <tr>
+            <td style="padding:24px 32px;border-bottom:1px solid #f4f4f5;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:12px;">
+                    <img th:src="${logoUrl}"
+                         src="cid:stackup-logo"
+                         alt="StackUp"
+                         width="36"
+                         height="36"
+                         style="display:block;width:36px;height:36px;border-radius:9px;border:0;" />
+                  </td>
+                  <td style="vertical-align:middle;">
+                    <div style="font-size:20px;line-height:1.1;letter-spacing:-0.025em;color:#18181b;">
+                      <span style="font-weight:400;">Stack</span><span style="font-weight:700;color:#be185d;">Up</span>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:32px;">
+              <div th:replace="${body}"></div>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:20px 32px;background-color:#fafafa;border-top:1px solid #f4f4f5;font-size:12px;line-height:1.6;color:#71717a;">
+              <p style="margin:0 0 6px 0;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:#a1a1aa;font-size:11px;">
+                Assess &middot; Code &middot; Verify
+              </p>
+              <p style="margin:0;">
+                &copy; <span th:text="${currentYear}">2026</span> <span th:text="${appName}">StackUp</span>.
+                Self-hosted platform for coding challenges &amp; skill evaluation.
+              </p>
+              <p style="margin:6px 0 0 0;">
+                <a th:href="${baseUrl}" th:text="${baseUrl}" style="color:#be185d;text-decoration:underline;">http://localhost:5173</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
