@@ -85,8 +85,10 @@ tasks:
         export COMPOSE_REF='${COMPOSE_REF}'
         export RAW_URL='https://raw.githubusercontent.com/${REPO}'
         export PUBLIC_IP='${public_ip:-}'
+        bash -euo pipefail -s <<'__STACKUP_EC2_DEPLOY_EOF__'
         EOF
           cat "{{.TASKFILE_DIR}}/scripts/ec2-deploy.sh"
+          printf '\n__STACKUP_EC2_DEPLOY_EOF__\n'
         )"
 
         params="$(jq -n --arg cmd "$remote_script" '{commands: [$cmd]}')"
