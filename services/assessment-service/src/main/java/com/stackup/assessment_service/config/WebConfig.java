@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.config;
 
 import com.stackup.assessment_service.common.captcha.config.CaptchaProperties;
+import com.stackup.assessment_service.common.captcha.service.AdaptiveLoginCaptchaService;
 import com.stackup.assessment_service.common.captcha.service.CaptchaService;
 import com.stackup.assessment_service.common.captcha.web.CaptchaInterceptor;
 import com.stackup.assessment_service.common.ratelimit.config.RateLimitProperties;
@@ -49,13 +50,19 @@ public class WebConfig implements WebMvcConfigurer {
     }
 
     @Bean
-    @ConditionalOnBean(CaptchaService.class)
+    @ConditionalOnBean({CaptchaService.class, AdaptiveLoginCaptchaService.class})
     CaptchaInterceptor captchaInterceptor(
             CaptchaProperties properties,
             CaptchaService captchaService,
+            AdaptiveLoginCaptchaService adaptiveLoginCaptchaService,
             ClientIpResolver clientIpResolver,
             ObjectMapper objectMapper) {
-        return new CaptchaInterceptor(properties, captchaService, clientIpResolver, objectMapper);
+        return new CaptchaInterceptor(
+                properties,
+                captchaService,
+                adaptiveLoginCaptchaService,
+                clientIpResolver,
+                objectMapper);
     }
 
     @Override

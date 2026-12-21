@@ -10,12 +10,15 @@ import com.stackup.assessment_service.auth.dto.RegisterResponse;
 import com.stackup.assessment_service.auth.dto.ResendVerificationRequest;
 import com.stackup.assessment_service.auth.dto.ResetPasswordRequest;
 import com.stackup.assessment_service.auth.dto.VerifyEmailRequest;
+import com.stackup.assessment_service.auth.exception.EmailNotVerifiedException;
 import com.stackup.assessment_service.auth.service.AuthService;
 import com.stackup.assessment_service.auth.service.RefreshCookieService;
 import com.stackup.assessment_service.common.captcha.annotation.VerifyCaptcha;
+import com.stackup.assessment_service.common.captcha.service.AdaptiveLoginCaptchaService;
 import com.stackup.assessment_service.common.ratelimit.annotation.RateLimit;
 import com.stackup.assessment_service.common.ratelimit.model.RateLimitAlgorithm;
 import com.stackup.assessment_service.common.ratelimit.model.RateLimitFailMode;
+import com.stackup.assessment_service.common.ratelimit.resolver.ClientIpResolver;
 import com.stackup.assessment_service.common.ratelimit.resolver.IpKeyResolver;
 import com.stackup.assessment_service.common.ratelimit.resolver.NormalizedLoginEmailKeyResolver;
 import com.stackup.assessment_service.common.ratelimit.resolver.UserOrIpKeyResolver;
@@ -24,10 +27,13 @@ import com.stackup.assessment_service.user.dto.UserResponse;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -43,10 +49,23 @@ public class AuthController {
 
     private final AuthService authService;
     private final RefreshCookieService refreshCookieService;
+    private final ObjectProvider<AdaptiveLoginCaptchaService> adaptiveLoginCaptchaServiceProvider;
+    private final ObjectProvider<ClientIpResolver> clientIpResolverProvider;
 
     public AuthController(AuthService authService, RefreshCookieService refreshCookieService) {
+        this(authService, refreshCookieService, null, null);
+    }
+
+    @Autowired
+    public AuthController(
+            AuthService authService,
+            RefreshCookieService refreshCookieService,
+            ObjectProvider<AdaptiveLoginCaptchaService> adaptiveLoginCaptchaServiceProvider,
+            ObjectProvider<ClientIpResolver> clientIpResolverProvider) {
         this.authService = authService;
         this.refreshCookieService = refreshCookieService;
+        this.adaptiveLoginCaptchaServiceProvider = adaptiveLoginCaptchaServiceProvider;
+        this.clientIpResolverProvider = clientIpResolverProvider;
     }
 
     @PostMapping("/register")
@@ -64,7 +83,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @VerifyCaptcha(action = "login")
+    @VerifyCaptcha(action = "login", adaptive = true)
     @RateLimit(
             name = "auth-login-email",
             algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
@@ -81,12 +100,37 @@ public class AuthController {
             unit = ChronoUnit.MINUTES,
             failMode = RateLimitFailMode.FAIL_CLOSED,
             keyResolver = IpKeyResolver.class)
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        AuthService.AuthResult result = authService.login(request);
-        ResponseCookie cookie = refreshCookieService.buildRefreshCookie(result.refreshToken());
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(result.response());
+    public ResponseEntity<AuthResponse> login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
+        AdaptiveLoginCaptchaService adaptiveCaptcha = adaptiveLoginCaptchaServiceProvider != null
+                ? adaptiveLoginCaptchaServiceProvider.getIfAvailable()
+                : null;
+        ClientIpResolver ipResolver = clientIpResolverProvider != null
+                ? clientIpResolverProvider.getIfAvailable()
+                : null;
+        String clientIp = ipResolver != null ? ipResolver.resolve(httpRequest) : httpRequest.getRemoteAddr();
+
+        try {
+            AuthService.AuthResult result = authService.login(request);
+            if (adaptiveCaptcha != null) {
+                adaptiveCaptcha.clearEmailFailures(request.email());
+            }
+            ResponseCookie cookie = refreshCookieService.buildRefreshCookie(result.refreshToken());
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                    .body(result.response());
+        } catch (EmailNotVerifiedException ex) {
+            if (adaptiveCaptcha != null) {
+                adaptiveCaptcha.clearEmailFailures(request.email());
+            }
+            throw ex;
+        } catch (AuthenticationException ex) {
+            if (adaptiveCaptcha != null && adaptiveCaptcha.recordFailure(clientIp, request.email())) {
+                httpRequest.setAttribute(AdaptiveLoginCaptchaService.CAPTCHA_REQUIRED_ATTR, Boolean.TRUE);
+            }
+            throw ex;
+        }
     }
 
     @PostMapping("/verify-email")
@@ -147,7 +191,9 @@ public class AuthController {
             failMode = RateLimitFailMode.FAIL_CLOSED,
             keyResolver = IpKeyResolver.class)
     public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
-        authService.forgotPassword(request.email());
+        if (request.website() == null || request.website().isBlank()) {
+            authService.forgotPassword(request.email());
+        }
         return ResponseEntity.accepted().body(new MessageResponse(
                 "If an account exists for that email, password reset instructions have been sent."));
     }
@@ -167,7 +213,6 @@ public class AuthController {
     }
 
     @PostMapping("/change-password")
-    @VerifyCaptcha(action = "change_password")
     @RateLimit(
             name = "auth-change-password",
             algorithm = RateLimitAlgorithm.SLIDING_WINDOW,

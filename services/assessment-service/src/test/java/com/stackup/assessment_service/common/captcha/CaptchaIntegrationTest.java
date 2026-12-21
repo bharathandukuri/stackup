@@ -123,6 +123,18 @@ class CaptchaIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CAPTCHA_FAILED"));
 
+        // Register rejects non-blank honeypot field before persistence/email
+        mockMvc.perform(post("/auth/register")
+                        .header(CaptchaInterceptor.CAPTCHA_HEADER, "token-register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "honeypot@example.com",
+                                "password", "Password123!",
+                                "fullName", "Bot Field",
+                                "website", "https://spam.example.com"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
         // Valid token succeeds on register
         mockMvc.perform(post("/auth/register")
                         .header(CaptchaInterceptor.CAPTCHA_HEADER, "token-register")
@@ -153,7 +165,7 @@ class CaptchaIntegrationTest extends AbstractIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("email", "human@example.com"))))
                 .andExpect(status().isAccepted());
 
-        // Mark verified and test login + change-password
+        // Mark verified and test adaptive login + CAPTCHA-free change-password
         User verified = new User();
         verified.setEmail("verified@example.com");
         verified.setPasswordHash(passwordEncoder.encode("Password123!"));
@@ -164,14 +176,47 @@ class CaptchaIntegrationTest extends AbstractIntegrationTest {
         verified.setEmailVerifiedAt(Instant.now());
         userRepository.saveAndFlush(verified);
 
+        // First login succeeds without CAPTCHA
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "verified@example.com",
+                                "password", "Password123!"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty());
+
+        // Three failed attempts trip adaptive CAPTCHA requirement
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            mockMvc.perform(post("/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "email", "verified@example.com",
+                                    "password", "WrongPass123!"))))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+                    .andExpect(jsonPath("$.captchaRequired").doesNotExist());
+        }
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "verified@example.com",
+                                "password", "WrongPass123!"))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+                .andExpect(jsonPath("$.captchaRequired").value(true));
+
+        // Subsequent login without CAPTCHA token is blocked even with correct password
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "email", "verified@example.com",
                                 "password", "Password123!"))))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("CAPTCHA_FAILED"));
+                .andExpect(jsonPath("$.code").value("CAPTCHA_FAILED"))
+                .andExpect(jsonPath("$.captchaRequired").value(true));
 
+        // Valid Turnstile token allows login to succeed
         MvcResult loginResult = mockMvc.perform(post("/auth/login")
                         .header(CaptchaInterceptor.CAPTCHA_HEADER, "token-login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -184,18 +229,9 @@ class CaptchaIntegrationTest extends AbstractIntegrationTest {
         JsonNode loginJson = objectMapper.readTree(loginResult.getResponse().getContentAsString());
         String accessToken = loginJson.get("accessToken").asString();
 
+        // Authenticated change-password no longer requires CAPTCHA
         mockMvc.perform(post("/auth/change-password")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "currentPassword", "Password123!",
-                                "newPassword", "NewPassword123!"))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("CAPTCHA_FAILED"));
-
-        mockMvc.perform(post("/auth/change-password")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
-                        .header(CaptchaInterceptor.CAPTCHA_HEADER, "token-change")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "currentPassword", "Password123!",

@@ -18,4 +18,9 @@ public @interface VerifyCaptcha {
      * Expected widget action identifier (for example {@code login} or {@code register}).
      */
     String action() default "";
+
+    /**
+     * When {@code true}, enforcement triggers only after adaptive risk checks require CAPTCHA.
+     */
+    boolean adaptive() default false;
 }

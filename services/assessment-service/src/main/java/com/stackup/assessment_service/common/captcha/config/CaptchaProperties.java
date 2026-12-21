@@ -1,6 +1,8 @@
 package com.stackup.assessment_service.common.captcha.config;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -28,6 +30,52 @@ public class CaptchaProperties {
     private Duration timeout = Duration.ofSeconds(3);
 
     private boolean failClosed = true;
+
+    @Valid
+    private Login login = new Login();
+
+    public static class Login {
+
+        private boolean adaptive = true;
+
+        @Min(1)
+        private int failureThreshold = 3;
+
+        @NotNull
+        private Duration failureWindow = Duration.ofMinutes(15);
+
+        public boolean isAdaptive() {
+            return adaptive;
+        }
+
+        public void setAdaptive(boolean adaptive) {
+            this.adaptive = adaptive;
+        }
+
+        public int getFailureThreshold() {
+            return failureThreshold;
+        }
+
+        public void setFailureThreshold(int failureThreshold) {
+            this.failureThreshold = failureThreshold;
+        }
+
+        public Duration getFailureWindow() {
+            return failureWindow;
+        }
+
+        public void setFailureWindow(Duration failureWindow) {
+            this.failureWindow = failureWindow;
+        }
+    }
+
+    public Login getLogin() {
+        return login;
+    }
+
+    public void setLogin(Login login) {
+        this.login = login;
+    }
 
     @AssertTrue(message = "app.captcha.site-key and app.captcha.secret-key are required when app.captcha.enabled=true")
     public boolean isCredentialsConfiguredWhenEnabled() {

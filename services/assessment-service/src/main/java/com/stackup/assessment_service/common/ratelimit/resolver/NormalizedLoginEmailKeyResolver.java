@@ -31,6 +31,12 @@ public class NormalizedLoginEmailKeyResolver implements RateLimitKeyResolver {
 
     @Override
     public Optional<String> resolveKey(HttpServletRequest request, HandlerMethod handler, RateLimit rule) {
+        return extractNormalizedEmail(request, objectMapper)
+                .map(email -> "email:" + sha256Hex(email));
+    }
+
+    public static Optional<String> extractNormalizedEmail(
+            HttpServletRequest request, ObjectMapper objectMapper) {
         if (Boolean.TRUE.equals(request.getAttribute(LoginBodyCachingFilter.BODY_TOO_LARGE_ATTR))) {
             return Optional.empty();
         }
@@ -49,16 +55,13 @@ public class NormalizedLoginEmailKeyResolver implements RateLimitKeyResolver {
                 return Optional.empty();
             }
             String normalized = rawEmail.trim().toLowerCase(Locale.ROOT);
-            if (normalized.isEmpty()) {
-                return Optional.empty();
-            }
-            return Optional.of("email:" + sha256Hex(normalized));
+            return normalized.isEmpty() ? Optional.empty() : Optional.of(normalized);
         } catch (JacksonException | IllegalArgumentException ex) {
             return Optional.empty();
         }
     }
 
-    private String sha256Hex(String value) {
+    public static String sha256Hex(String value) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hashed = digest.digest(value.getBytes(StandardCharsets.UTF_8));

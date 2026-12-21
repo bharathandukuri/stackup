@@ -8,6 +8,12 @@ public record ForgotPasswordRequest(
         @NotBlank(message = "Email is required")
         @Email(message = "Email must be valid")
         @Size(max = 255, message = "Email must be at most 255 characters")
-        String email
+        String email,
+
+        @Size(max = 255)
+        String website
 ) {
+    public ForgotPasswordRequest(String email) {
+        this(email, null);
+    }
 }

@@ -71,6 +71,9 @@ public class AuthService {
 
     @Transactional
     public RegisterResponse register(RegisterRequest request) {
+        if (request.website() != null && !request.website().isBlank()) {
+            throw new IllegalArgumentException("Invalid registration request");
+        }
         String normalizedEmail = normalizeEmail(request.email());
         if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new EmailAlreadyExistsException("An account with this email already exists");

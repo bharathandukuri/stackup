@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/card"
 import { FieldGroup, FieldSet } from "@/components/ui/field"
 import { AuthFooter } from "@/features/auth/components/auth-footer"
+import { HoneypotField } from "@/features/auth/components/honeypot-field"
 import {
   TurnstileWidget,
   useTurnstileCaptcha,
@@ -48,6 +49,7 @@ function ForgotPasswordPage() {
   const forgotMutation = useForgotPasswordMutation()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [honeypot, setHoneypot] = useState("")
   const captcha = useTurnstileCaptcha()
 
   const form = useAppForm({
@@ -67,6 +69,7 @@ function ForgotPasswordPage() {
       try {
         const res = await forgotMutation.mutateAsync({
           email: value.email.trim(),
+          website: honeypot || undefined,
           captchaToken: captcha.token ?? undefined,
         })
         captcha.reset()
@@ -123,6 +126,8 @@ function ForgotPasswordPage() {
                   void form.handleSubmit()
                 }}
               >
+                <HoneypotField value={honeypot} onChange={setHoneypot} />
+
                 <FieldSet>
                   <FieldGroup className="gap-4">
                     <form.AppField name="email">
