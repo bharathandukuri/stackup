@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/bharathandukuri/stackup/compare/v0.3.2...v0.4.0) (2026-12-21)
+
+
+### Features
+
+* **auth:** add adaptive login CAPTCHA, honeypots, and lazy resend verification ([#22](https://github.com/bharathandukuri/stackup/issues/22)) ([b432fc9](https://github.com/bharathandukuri/stackup/commit/b432fc9599879886f05daaee909a75243f1ffcd08352daa6b85d1e606d691e6c))
+
 ## [0.3.2](https://github.com/bharathandukuri/stackup/compare/v0.3.1...v0.3.2) (2026-12-21)
 
 
