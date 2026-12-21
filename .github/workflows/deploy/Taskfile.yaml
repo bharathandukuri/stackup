@@ -137,12 +137,16 @@ tasks:
         fi
 
         summary_file="${GITHUB_STEP_SUMMARY:-/dev/null}"
+        sslip_host="$(printf '%s' "${public_ip:-}" | tr '.' '-').sslip.io"
         {
           echo "### Deployed StackUp"
           echo "- **Image Tag:** \`${IMAGE_TAG}\`"
           echo "- **Compose Ref:** \`${COMPOSE_REF}\`"
           echo "- **Instance ID:** \`${INSTANCE_ID}\`"
           echo "- **URL:** http://${public_ip}/"
+          if [ -n "${public_ip:-}" ] && [ "$public_ip" != "None" ]; then
+            echo "- **sslip.io URL:** https://${sslip_host}/"
+          fi
         } >> "$summary_file"
 
   validate:
