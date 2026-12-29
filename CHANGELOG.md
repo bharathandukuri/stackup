@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/bharathandukuri/stackup/compare/v0.4.0...v0.5.0) (2026-12-29)
+
+
+### Features
+
+* **mcq:** topics, MCQ bank, markdown editor, and media storage ([#24](https://github.com/bharathandukuri/stackup/issues/24)) ([21ea4b7](https://github.com/bharathandukuri/stackup/commit/21ea4b7d26be9f1f7530cbf11cf4b9d11664087d3058da267afa61ef1265d612))
+
 ## [0.4.0](https://github.com/bharathandukuri/stackup/compare/v0.3.2...v0.4.0) (2026-12-21)
 
 

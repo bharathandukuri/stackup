@@ -11,10 +11,10 @@
   </parent>
   <groupId>com.stackup</groupId>
   <artifactId>assessment-service</artifactId>
-  <version>0.4.0</version>
-  <name />
-  <description />
-  <url />
+  <version>0.5.0</version>
+  <name/>
+  <description/>
+  <url/>
   <licenses>
     <license />
   </licenses>
