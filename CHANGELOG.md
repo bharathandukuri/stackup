@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/bharathandukuri/stackup/compare/v0.5.0...v0.5.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** bump embedded Tomcat to 11.0.29 for CVE-2026-118028 ([#26](https://github.com/bharathandukuri/stackup/issues/26)) ([22cd431](https://github.com/bharathandukuri/stackup/commit/22cd43105a659be93fa8bfa37620a82c90dab4acebb9ff6d70e6697b67259d22))
+
 ## [0.5.0](https://github.com/bharathandukuri/stackup/compare/v0.4.0...v0.5.0) (2026-12-29)
 
 
