@@ -19,7 +19,9 @@ WORKDIR /app
 
 RUN apk upgrade --no-cache \
     && addgroup -S app \
-    && adduser -S app -G app
+    && adduser -S app -G app \
+    && mkdir -p /var/lib/stackup/media \
+    && chown -R app:app /var/lib/stackup/media
 
 COPY --from=builder --chown=app:app /app/target/*.jar app.jar
 

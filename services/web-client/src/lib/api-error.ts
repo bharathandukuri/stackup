@@ -11,6 +11,10 @@ export const API_ERROR_CODES = {
   AUTHENTICATION_REQUIRED: "AUTHENTICATION_REQUIRED",
   ACCESS_DENIED: "ACCESS_DENIED",
   RESOURCE_NOT_FOUND: "RESOURCE_NOT_FOUND",
+  TOPIC_ALREADY_EXISTS: "TOPIC_ALREADY_EXISTS",
+  TOPIC_IN_USE: "TOPIC_IN_USE",
+  MCQ_IN_USE: "MCQ_IN_USE",
+  OPTIMISTIC_LOCK_CONFLICT: "OPTIMISTIC_LOCK_CONFLICT",
   BAD_REQUEST: "BAD_REQUEST",
   CAPTCHA_FAILED: "CAPTCHA_FAILED",
   RATE_LIMIT_EXCEEDED: "RATE_LIMIT_EXCEEDED",
@@ -65,6 +69,14 @@ function getFallbackMessageForCode(
       return "You do not have permission to perform this action."
     case API_ERROR_CODES.RESOURCE_NOT_FOUND:
       return "The requested resource was not found."
+    case API_ERROR_CODES.TOPIC_ALREADY_EXISTS:
+      return "A topic with this name or slug already exists under that parent."
+    case API_ERROR_CODES.TOPIC_IN_USE:
+      return "This topic cannot be modified or deleted while it is in use."
+    case API_ERROR_CODES.MCQ_IN_USE:
+      return "This MCQ is used in a published assessment."
+    case API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT:
+      return "This record was modified elsewhere. Refresh and try again."
     case API_ERROR_CODES.BAD_REQUEST:
       return "Invalid request."
     case API_ERROR_CODES.CAPTCHA_FAILED:

@@ -1,0 +1,688 @@
+import * as React from "react"
+import {
+  BoldIcon,
+  ChevronDownIcon,
+  Code2Icon,
+  CodeIcon,
+  Heading2Icon,
+  ImagePlusIcon,
+  ItalicIcon,
+  LinkIcon,
+  ListChecksIcon,
+  ListIcon,
+  ListOrderedIcon,
+  QuoteIcon,
+  SigmaIcon,
+  StrikethroughIcon,
+  TableIcon,
+} from "lucide-react"
+import { cn } from "cn"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+
+export interface MarkdownEditResult {
+  nextValue: string
+  selectionStart: number
+  selectionEnd: number
+}
+
+export type MarkdownTransform = (
+  value: string,
+  start: number,
+  end: number,
+) => MarkdownEditResult
+
+const CODE_LANGUAGES = [
+  { label: "TypeScript", value: "ts" },
+  { label: "JavaScript", value: "js" },
+  { label: "Python", value: "python" },
+  { label: "Java", value: "java" },
+  { label: "C++", value: "cpp" },
+  { label: "SQL", value: "sql" },
+  { label: "Bash", value: "bash" },
+  { label: "JSON", value: "json" },
+  { label: "Plain text", value: "text" },
+] as const
+
+const MATH_SNIPPETS = [
+  { label: "Fraction", latex: "\\frac{a}{b}" },
+  { label: "Sum", latex: "\\sum_{i=1}^{n} a_i" },
+  { label: "Integral", latex: "\\int_{a}^{b} f(x)\\,dx" },
+  { label: "Square root", latex: "\\sqrt{x^2 + y^2}" },
+  { label: "Big-O", latex: "O(n \\log n)" },
+  { label: "Implies", latex: "A \\implies B" },
+  { label: "Matrix", latex: "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}" },
+  { label: "Set", latex: "\\{x \\in \\mathbb{R} \\mid x > 0\\}" },
+] as const
+
+/** Toggles wrapping markers (`**`, `*`, `~~`, `` ` ``) cleanly around the selection. */
+export function toggleWrapMarker(
+  value: string,
+  start: number,
+  end: number,
+  marker: string,
+  placeholder: string,
+): MarkdownEditResult {
+  const len = marker.length
+  const selected = value.slice(start, end)
+
+  if (
+    selected.length >= len * 2 &&
+    selected.startsWith(marker) &&
+    selected.endsWith(marker)
+  ) {
+    const inner = selected.slice(len, -len)
+    return {
+      nextValue: `${value.slice(0, start)}${inner}${value.slice(end)}`,
+      selectionStart: start,
+      selectionEnd: start + inner.length,
+    }
+  }
+
+  if (
+    start >= len &&
+    value.slice(start - len, start) === marker &&
+    value.slice(end, end + len) === marker
+  ) {
+    return {
+      nextValue: `${value.slice(0, start - len)}${selected}${value.slice(end + len)}`,
+      selectionStart: start - len,
+      selectionEnd: end - len,
+    }
+  }
+
+  const content = selected || placeholder
+  const inserted = `${marker}${content}${marker}`
+  return {
+    nextValue: `${value.slice(0, start)}${inserted}${value.slice(end)}`,
+    selectionStart: start + len,
+    selectionEnd: start + len + content.length,
+  }
+}
+
+export function prefixLines(
+  value: string,
+  start: number,
+  end: number,
+  prefix: string,
+  placeholder: string,
+): MarkdownEditResult {
+  const lineStart = value.lastIndexOf("\n", Math.max(0, start - 1)) + 1
+  const rawEndIndex = value.indexOf("\n", end)
+  const lineEnd = rawEndIndex === -1 ? value.length : rawEndIndex
+  const block = value.slice(lineStart, lineEnd)
+
+  if (!block) {
+    const inserted = `${prefix}${placeholder}`
+    return {
+      nextValue: `${value.slice(0, lineStart)}${inserted}${value.slice(lineEnd)}`,
+      selectionStart: lineStart + prefix.length,
+      selectionEnd: lineStart + inserted.length,
+    }
+  }
+
+  const lines = block.split("\n")
+  const transformed = lines.map((line, index) => {
+    const resolvedPrefix = prefix === "1. " ? `${index + 1}. ` : prefix
+    return line.startsWith(resolvedPrefix) ? line.slice(resolvedPrefix.length) : `${resolvedPrefix}${line}`
+  })
+  const joined = transformed.join("\n")
+  return {
+    nextValue: `${value.slice(0, lineStart)}${joined}${value.slice(lineEnd)}`,
+    selectionStart: lineStart,
+    selectionEnd: lineStart + joined.length,
+  }
+}
+
+export function insertBlock(
+  value: string,
+  start: number,
+  end: number,
+  snippet: string,
+  cursorStart?: number,
+  cursorEnd?: number,
+): MarkdownEditResult {
+  const leading =
+    start === 0
+      ? ""
+      : value[start - 1] !== "\n"
+        ? "\n\n"
+        : start > 1 && value[start - 2] !== "\n"
+          ? "\n"
+          : ""
+  const trailing = end < value.length && value[end] !== "\n" ? "\n\n" : ""
+  const nextValue = `${value.slice(0, start)}${leading}${snippet}${trailing}${value.slice(end)}`
+  const baseOffset = start + leading.length
+  return {
+    nextValue,
+    selectionStart: baseOffset + (cursorStart ?? snippet.length),
+    selectionEnd: baseOffset + (cursorEnd ?? snippet.length),
+  }
+}
+
+function buildMarkdownTable(rows: number, cols: number): string {
+  const header = `| ${Array.from({ length: cols }, (_, c) => `Header ${c + 1}`).join(" | ")} |`
+  const divider = `| ${Array.from({ length: cols }, () => ":---").join(" | ")} |`
+  const body = Array.from({ length: Math.max(1, rows - 1) }, (_, r) =>
+    `| ${Array.from({ length: cols }, (_, c) => `R${r + 1}C${c + 1}`).join(" | ")} |`,
+  ).join("\n")
+  return `${header}\n${divider}\n${body}`
+}
+
+export const SHORTCUT_TRANSFORMS: Record<string, MarkdownTransform> = {
+  b: (v, s, e) => toggleWrapMarker(v, s, e, "**", "bold"),
+  i: (v, s, e) => toggleWrapMarker(v, s, e, "*", "italic"),
+  e: (v, s, e) => toggleWrapMarker(v, s, e, "`", "code"),
+}
+
+interface MarkdownToolbarProps {
+  disabled: boolean
+  onApply: (transform: MarkdownTransform) => void
+  onSelectImageFiles?: (files: File[]) => void
+}
+
+export function MarkdownToolbar({
+  disabled,
+  onApply,
+  onSelectImageFiles,
+}: MarkdownToolbarProps) {
+  const imageInputRef = React.useRef<HTMLInputElement | null>(null)
+  return (
+    <div className="flex flex-wrap items-center gap-1 border-b border-border/60 bg-muted/20 px-3 py-1.5">
+      <div className="flex items-center gap-0.5">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={disabled}
+                aria-label="Heading level"
+                className="h-7 gap-1 px-2 text-xs"
+              />
+            }
+          >
+            <Heading2Icon className="size-3.5" />
+            <ChevronDownIcon className="size-3 opacity-60" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-36">
+            <DropdownMenuItem
+              onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "# ", "Heading 1"))}
+            >
+              <span className="font-semibold">H1</span> Large heading
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "## ", "Heading 2"))}
+            >
+              <span className="font-semibold">H2</span> Section heading
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "### ", "Heading 3"))}
+            >
+              <span className="font-semibold">H3</span> Subheading
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <ToolbarButton
+          label="Bold (Ctrl+B)"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "**", "bold text"))}
+        >
+          <BoldIcon />
+        </ToolbarButton>
+        <ToolbarButton
+          label="Italic (Ctrl+I)"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "*", "italic text"))}
+        >
+          <ItalicIcon />
+        </ToolbarButton>
+        <ToolbarButton
+          label="Strikethrough"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "~~", "strikethrough"))}
+        >
+          <StrikethroughIcon />
+        </ToolbarButton>
+        <ToolbarButton
+          label="Inline code (Ctrl+E)"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "`", "code"))}
+        >
+          <CodeIcon />
+        </ToolbarButton>
+      </div>
+
+      <ToolbarDivider />
+
+      <div className="flex items-center gap-0.5">
+        <ToolbarButton
+          label="Bullet list"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "- ", "List item"))}
+        >
+          <ListIcon />
+        </ToolbarButton>
+        <ToolbarButton
+          label="Numbered list"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "1. ", "List item"))}
+        >
+          <ListOrderedIcon />
+        </ToolbarButton>
+        <ToolbarButton
+          label="Checklist"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "- [ ] ", "Task item"))}
+        >
+          <ListChecksIcon />
+        </ToolbarButton>
+        <ToolbarButton
+          label="Blockquote"
+          disabled={disabled}
+          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "> ", "Quote"))}
+        >
+          <QuoteIcon />
+        </ToolbarButton>
+      </div>
+
+      <ToolbarDivider />
+
+      <div className="flex items-center gap-1">
+        <CodeBlockMenu disabled={disabled} onApply={onApply} />
+        <MathInsertPopover disabled={disabled} onApply={onApply} />
+        <LinkInsertPopover disabled={disabled} onApply={onApply} />
+        {onSelectImageFiles && (
+          <>
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              multiple
+              className="hidden"
+              onChange={(event) => {
+                const fileList = event.target.files
+                if (fileList && fileList.length > 0) {
+                  onSelectImageFiles(Array.from(fileList))
+                }
+                event.currentTarget.value = ""
+              }}
+            />
+            <ToolbarButton
+              label="Insert image"
+              disabled={disabled}
+              onClick={() => imageInputRef.current?.click()}
+            >
+              <ImagePlusIcon />
+            </ToolbarButton>
+          </>
+        )}
+        <TableGridPopover disabled={disabled} onApply={onApply} />
+      </div>
+    </div>
+  )
+}
+
+function ToolbarDivider() {
+  return <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border/80" />
+}
+
+function ToolbarButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  disabled: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            disabled={disabled}
+            aria-label={label}
+            className="size-7 rounded-lg"
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function CodeBlockMenu({
+  disabled,
+  onApply,
+}: {
+  disabled: boolean
+  onApply: (transform: MarkdownTransform) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={disabled}
+            className="h-7 gap-1 rounded-lg px-2 text-xs"
+          />
+        }
+      >
+        <Code2Icon className="size-3.5" />
+        <span className="hidden sm:inline">Code</span>
+        <ChevronDownIcon className="size-3 opacity-60" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-40">
+        {CODE_LANGUAGES.map((lang) => (
+          <DropdownMenuItem
+            key={lang.value}
+            onClick={() =>
+              onApply((v, s, e) => {
+                const selected = v.slice(s, e)
+                const body = selected || "// code"
+                const snippet = `\`\`\`${lang.value}\n${body}\n\`\`\``
+                const offset = 4 + lang.value.length
+                return insertBlock(v, s, e, snippet, offset, offset + body.length)
+              })
+            }
+          >
+            <span>{lang.label}</span>
+            <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+              {lang.value}
+            </span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function MathInsertPopover({
+  disabled,
+  onApply,
+}: {
+  disabled: boolean
+  onApply: (transform: MarkdownTransform) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [expression, setExpression] = React.useState("E = mc^2")
+  const [displayMode, setDisplayMode] = React.useState<"inline" | "block">("inline")
+
+  const insertMath = (latex: string, mode: "inline" | "block") => {
+    const trimmed = latex.trim() || "x"
+    onApply((v, s, e) =>
+      mode === "inline"
+        ? {
+            nextValue: `${v.slice(0, s)}$${trimmed}$${v.slice(e)}`,
+            selectionStart: s + 1,
+            selectionEnd: s + 1 + trimmed.length,
+          }
+        : insertBlock(v, s, e, `$$\n${trimmed}\n$$`, 3, 3 + trimmed.length),
+    )
+    setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={disabled}
+            className="h-7 gap-1 rounded-lg px-2 text-xs"
+          />
+        }
+      >
+        <SigmaIcon className="size-3.5" />
+        <span className="hidden sm:inline">Math</span>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 gap-3 rounded-2xl p-3.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold">Insert LaTeX Math</span>
+          <div className="inline-flex rounded-lg bg-muted p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setDisplayMode("inline")}
+              className={cn(
+                "rounded-md px-2 py-0.5 font-medium transition-colors",
+                displayMode === "inline"
+                  ? "bg-background text-foreground shadow-2xs"
+                  : "text-muted-foreground",
+              )}
+            >
+              Inline $...$
+            </button>
+            <button
+              type="button"
+              onClick={() => setDisplayMode("block")}
+              className={cn(
+                "rounded-md px-2 py-0.5 font-medium transition-colors",
+                displayMode === "block"
+                  ? "bg-background text-foreground shadow-2xs"
+                  : "text-muted-foreground",
+              )}
+            >
+              Block $$...$$
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {MATH_SNIPPETS.map((snippet) => (
+            <button
+              key={snippet.label}
+              type="button"
+              onClick={() => setExpression(snippet.latex)}
+              className="rounded-lg border border-border/80 bg-muted/40 px-2 py-1 text-[11px] font-medium hover:border-primary/40 hover:bg-muted"
+            >
+              {snippet.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-[11px] text-muted-foreground">LaTeX expression</Label>
+          <Input
+            value={expression}
+            onChange={(event) => setExpression(event.target.value)}
+            placeholder="\\frac{a}{b}"
+            className="h-8 rounded-xl font-mono text-xs"
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault()
+                insertMath(expression, displayMode)
+              }
+            }}
+          />
+        </div>
+
+        <Button
+          type="button"
+          size="xs"
+          className="w-full rounded-xl"
+          onClick={() => insertMath(expression, displayMode)}
+        >
+          Insert equation
+        </Button>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function LinkInsertPopover({
+  disabled,
+  onApply,
+}: {
+  disabled: boolean
+  onApply: (transform: MarkdownTransform) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [label, setLabel] = React.useState("")
+  const [url, setUrl] = React.useState("https://")
+
+  const handleInsert = () => {
+    const cleanUrl = url.trim() || "https://example.com"
+    onApply((v, s, e) => {
+      const selected = v.slice(s, e)
+      const text = label.trim() || selected || "link text"
+      const md = `[${text}](${cleanUrl})`
+      return {
+        nextValue: `${v.slice(0, s)}${md}${v.slice(e)}`,
+        selectionStart: s + md.length,
+        selectionEnd: s + md.length,
+      }
+    })
+    setLabel("")
+    setUrl("https://")
+    setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            disabled={disabled}
+            aria-label="Insert link"
+            className="size-7 rounded-lg"
+          />
+        }
+      >
+        <LinkIcon />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 gap-2.5 rounded-2xl p-3.5">
+        <span className="text-xs font-semibold">Insert Link</span>
+        <div className="space-y-1.5">
+          <Label className="text-[11px] text-muted-foreground">Label (optional)</Label>
+          <Input
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            placeholder="Documentation"
+            className="h-8 rounded-xl text-xs"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-[11px] text-muted-foreground">URL</Label>
+          <Input
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://example.com"
+            className="h-8 rounded-xl text-xs"
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault()
+                handleInsert()
+              }
+            }}
+          />
+        </div>
+        <Button type="button" size="xs" className="rounded-xl" onClick={handleInsert}>
+          Insert link
+        </Button>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function TableGridPopover({
+  disabled,
+  onApply,
+}: {
+  disabled: boolean
+  onApply: (transform: MarkdownTransform) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [hovered, setHovered] = React.useState<{ rows: number; cols: number }>({
+    rows: 3,
+    cols: 3,
+  })
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            disabled={disabled}
+            aria-label="Insert table"
+            className="size-7 rounded-lg"
+          />
+        }
+      >
+        <TableIcon />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-auto gap-2 rounded-2xl p-3">
+        <div className="flex items-center justify-between text-xs font-medium">
+          <span>Insert table</span>
+          <span className="text-muted-foreground tabular-nums">
+            {hovered.rows} × {hovered.cols}
+          </span>
+        </div>
+        <div className="grid grid-cols-5 gap-1">
+          {Array.from({ length: 25 }, (_, index) => {
+            const row = Math.floor(index / 5) + 1
+            const col = (index % 5) + 1
+            const active = row <= hovered.rows && col <= hovered.cols
+            return (
+              <button
+                key={index}
+                type="button"
+                aria-label={`Insert ${row} by ${col} table`}
+                onMouseEnter={() => setHovered({ rows: row, cols: col })}
+                onClick={() => {
+                  const table = buildMarkdownTable(row, col)
+                  onApply((v, s, e) => insertBlock(v, s, e, table))
+                  setOpen(false)
+                }}
+                className={cn(
+                  "size-5 rounded-md border transition-colors",
+                  active
+                    ? "border-primary bg-primary/20"
+                    : "border-border/80 bg-muted/40 hover:border-primary/50",
+                )}
+              />
+            )
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}

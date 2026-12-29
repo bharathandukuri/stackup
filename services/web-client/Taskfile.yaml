@@ -62,11 +62,18 @@ tasks:
     cmds:
       - npm run typecheck
 
+  test:
+    desc: Run unit and component tests
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - npm run test
+
   verify:
-    desc: Run typecheck, lint, and production build
+    desc: Run typecheck, lint, tests, and production build
     cmds:
       - task: typecheck
       - task: lint
+      - task: test
       - task: build
 
   clean:

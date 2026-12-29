@@ -10,4 +10,14 @@ export const queryKeys = {
     root: ["users"] as const,
     list: (params: Record<string, unknown>) => ["users", "list", params] as const,
   },
+  topics: {
+    root: ["topics"] as const,
+    tree: (search = "") => ["topics", "tree", search] as const,
+    detail: (id: string) => ["topics", "detail", id] as const,
+  },
+  mcqs: {
+    root: ["mcqs"] as const,
+    list: (params: Record<string, unknown>) => ["mcqs", "list", params] as const,
+    detail: (id: string) => ["mcqs", "detail", id] as const,
+  },
 } as const

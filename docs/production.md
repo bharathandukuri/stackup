@@ -68,7 +68,7 @@ task prod:logs                  # Follow logs for all services (tail 100)
 task prod:logs -- assessment-service
 task prod:restart               # Restart containers
 task prod:stop                  # Stop containers (preserves containers and volumes)
-task prod:down                  # Remove containers/network (preserves postgres_data, redis_data, caddy_*)
+task prod:down                  # Remove containers/network (preserves postgres_data, redis_data, media_data, caddy_*)
 task prod:clean                 # WARNING: removes containers AND deletes persistent volumes
 ```
 
@@ -133,5 +133,5 @@ Under **Settings → Environments → `production`** (and repository variables/s
 - **No SSH port needed:** Only inbound TCP `80` and `443` should be open in the EC2 Security Group; deployments and shell access use AWS SSM (`AmazonSSMManagedInstanceCore` on the instance IAM role).
 - **Host env file:** Create `/opt/stackup/.env.prod` (`chmod 600`) before running `deploy.yaml`.
 - **IMDSv2:** Require IMDSv2 (`HttpTokens=required`) on the EC2 instance metadata options to protect instance role credentials.
-- **Database backups:** Schedule automated `pg_dump` backups from the `postgres` container (for example to an encrypted, versioned S3 bucket via cron).
+- **Database & media backups:** Schedule automated `pg_dump` backups from the `postgres` container **and** archive/sync the `media_data` volume (`/var/lib/stackup/media`, deduplicated uploaded images referenced by MCQs) to an encrypted, versioned S3 bucket via cron so database rows and stored files stay consistent on restore.
 - **Elastic IP billing note:** AWS charges a small hourly fee for an attached Elastic IP while the EC2 instance is stopped.

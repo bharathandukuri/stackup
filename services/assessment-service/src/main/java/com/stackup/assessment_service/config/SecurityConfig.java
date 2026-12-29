@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -58,6 +59,7 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityErrorHandler))
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers("/health", "/actuator/health", "/actuator/health/**", "/error").permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/media/**").permitAll();
                     auth.requestMatchers(
                             "/auth/register",
                             "/auth/login",
@@ -71,7 +73,7 @@ public class SecurityConfig {
                     if (environment.acceptsProfiles(Profiles.of("dev"))) {
                         auth.requestMatchers("/dev/mail/**").permitAll();
                     }
-                    auth.requestMatchers("/users/**").hasRole("ADMIN");
+                    auth.requestMatchers("/users/**", "/topics/**", "/mcqs/**").hasRole("ADMIN");
                     auth.anyRequest().authenticated();
                 })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
