@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useId, type ReactNode } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import {
@@ -24,6 +24,7 @@ const fieldSpacingVariants = cva("", {
 })
 
 export interface FormBaseProps extends VariantProps<typeof fieldSpacingVariants> {
+  controlId?: string
   label?: ReactNode
   labelAction?: ReactNode
   description?: ReactNode
@@ -63,6 +64,7 @@ function normalizeFieldErrors(
  * label, optional label action, description, control, and validation errors.
  */
 export function FormBase({
+  controlId: controlIdProp,
   label,
   labelAction,
   description,
@@ -80,6 +82,9 @@ export function FormBase({
   children,
 }: FormBaseLayoutProps) {
   const field = useFieldContext<unknown>()
+  const reactId = useId()
+  const resolvedControlId = controlIdProp ?? field.name
+  const resolvedLabelId = `${resolvedControlId}-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}-label`
   const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
   const normalizedErrors = normalizeFieldErrors(field.state.meta.errors)
   const hasErrors = !hideError && isInvalid && normalizedErrors.length > 0
@@ -88,7 +93,8 @@ export function FormBase({
     labelAction ? (
       <div className="flex w-full items-center justify-between gap-2">
         <FieldLabel
-          htmlFor={field.name}
+          id={resolvedLabelId}
+          htmlFor={resolvedControlId}
           className={cn(labelClassName)}
         >
           <span>{label}</span>
@@ -101,7 +107,11 @@ export function FormBase({
         <div className="shrink-0">{labelAction}</div>
       </div>
     ) : (
-      <FieldLabel htmlFor={field.name} className={cn(labelClassName)}>
+      <FieldLabel
+        id={resolvedLabelId}
+        htmlFor={resolvedControlId}
+        className={cn(labelClassName)}
+      >
         <span>{label}</span>
         {required && (
           <span aria-hidden="true" className="text-destructive">

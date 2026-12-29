@@ -4,12 +4,13 @@
 
 | Directive | Current Value | Notes |
 | --- | --- | --- |
-| `client_max_body_size` | `1m` | Sufficient for JSON API payloads (auth, metadata, small code snippets). |
+| `client_max_body_size` (`/api/`) | `1m` | Default limit for JSON API payloads (auth, metadata, small requests). |
+| `client_max_body_size` (`/api/mcqs(/.*)?`) | `25m` | Scoped upload limit for multipart MCQ create/update payloads with images (shares [nginx-api-proxy.conf](file:///home/bharath/Projects/stackup/services/web-client/nginx-api-proxy.conf)). |
 | `proxy_connect_timeout` | `10s` | Upstream TCP connect timeout to `assessment-service`. |
 | `proxy_send_timeout` | `60s` | Timeout between successive writes to the upstream service. |
 | `proxy_read_timeout` | `60s` | Timeout waiting for the upstream response. |
 
 ### When to Revisit
 
-- **Large code submissions or file attachments:** Raise `client_max_body_size` (e.g., `5m` or `10m`) alongside matching `spring.servlet.multipart.*` / payload limits in `assessment-service` if submissions or test cases exceed 1 MB.
+- **Large code submissions or additional upload routes:** Add another scoped `location` including `/etc/nginx/includes/api-proxy.conf` alongside matching `spring.servlet.multipart.*` / payload limits in `assessment-service` rather than raising the global `1m` `/api/` limit.
 - **Code execution / grading requests:** Keep submissions **asynchronous** (enqueue job, return `202 Accepted` immediately, and poll/stream status) rather than raising `proxy_read_timeout` above `60s` so worker connections stay unblocked.

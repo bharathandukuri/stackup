@@ -679,6 +679,7 @@ function AdminUsersPage() {
               ? "verified"
               : "pending"
             : undefined,
+        page: undefined,
       })
     },
     [columnFilters, applySearchPatch],

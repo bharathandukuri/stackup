@@ -61,6 +61,9 @@ services:
       CAPTCHA_SITE_KEY: ${CAPTCHA_SITE_KEY:-}
       CAPTCHA_SECRET_KEY: ${CAPTCHA_SECRET_KEY:-}
       CAPTCHA_FAIL_CLOSED: ${CAPTCHA_FAIL_CLOSED:-true}
+      MEDIA_STORAGE_DIR: /var/lib/stackup/media
+    volumes:
+      - media_data:/var/lib/stackup/media
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness >/dev/null || exit 1"]
       interval: 10s
@@ -102,6 +105,7 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  media_data:
   caddy_data:
   caddy_config:
 

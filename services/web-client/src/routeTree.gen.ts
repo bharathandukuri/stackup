@@ -21,6 +21,9 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
+import { Route as AdminMcqsIndexRouteImport } from './routes/admin/mcqs/index'
+import { Route as AdminMcqsNewRouteImport } from './routes/admin/mcqs/new'
+import { Route as AdminMcqsMcqIdEditRouteImport } from './routes/admin/mcqs/$mcqId.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -82,6 +85,21 @@ const AdminUsersRoute = AdminUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminMcqsIndexRoute = AdminMcqsIndexRouteImport.update({
+  id: '/mcqs/',
+  path: '/mcqs/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminMcqsNewRoute = AdminMcqsNewRouteImport.update({
+  id: '/mcqs/new',
+  path: '/mcqs/new',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminMcqsMcqIdEditRoute = AdminMcqsMcqIdEditRouteImport.update({
+  id: '/mcqs/$mcqId/edit',
+  path: '/mcqs/$mcqId/edit',
+  getParentRoute: () => AdminRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -96,6 +114,9 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof VerifyEmailRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/admin/mcqs/': typeof AdminMcqsIndexRoute
+  '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -109,6 +130,9 @@ export interface FileRoutesByTo {
   '/verify-email': typeof VerifyEmailRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin': typeof AdminIndexRoute
+  '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/admin/mcqs': typeof AdminMcqsIndexRoute
+  '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -124,6 +148,9 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/admin/mcqs/': typeof AdminMcqsIndexRoute
+  '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -140,6 +167,9 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin/users'
     | '/admin/'
+    | '/admin/mcqs/new'
+    | '/admin/mcqs/'
+    | '/admin/mcqs/$mcqId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -153,6 +183,9 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin/users'
     | '/admin'
+    | '/admin/mcqs/new'
+    | '/admin/mcqs'
+    | '/admin/mcqs/$mcqId/edit'
   id:
     | '__root__'
     | '/'
@@ -167,6 +200,9 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin/users'
     | '/admin/'
+    | '/admin/mcqs/new'
+    | '/admin/mcqs/'
+    | '/admin/mcqs/$mcqId/edit'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -268,17 +304,44 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminUsersRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/mcqs/': {
+      id: '/admin/mcqs/'
+      path: '/mcqs'
+      fullPath: '/admin/mcqs/'
+      preLoaderRoute: typeof AdminMcqsIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/mcqs/new': {
+      id: '/admin/mcqs/new'
+      path: '/mcqs/new'
+      fullPath: '/admin/mcqs/new'
+      preLoaderRoute: typeof AdminMcqsNewRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/mcqs/$mcqId/edit': {
+      id: '/admin/mcqs/$mcqId/edit'
+      path: '/mcqs/$mcqId/edit'
+      fullPath: '/admin/mcqs/$mcqId/edit'
+      preLoaderRoute: typeof AdminMcqsMcqIdEditRouteImport
+      parentRoute: typeof AdminRoute
+    }
   }
 }
 
 interface AdminRouteChildren {
   AdminUsersRoute: typeof AdminUsersRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminMcqsNewRoute: typeof AdminMcqsNewRoute
+  AdminMcqsIndexRoute: typeof AdminMcqsIndexRoute
+  AdminMcqsMcqIdEditRoute: typeof AdminMcqsMcqIdEditRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminUsersRoute: AdminUsersRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminMcqsNewRoute: AdminMcqsNewRoute,
+  AdminMcqsIndexRoute: AdminMcqsIndexRoute,
+  AdminMcqsMcqIdEditRoute: AdminMcqsMcqIdEditRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)

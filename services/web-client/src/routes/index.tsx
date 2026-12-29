@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react"
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { format } from "date-fns"
 import {
@@ -8,6 +9,7 @@ import {
   ClockIcon,
   FileCode2Icon,
   FolderKanbanIcon,
+  ImageIcon,
   KeyRoundIcon,
   LayersIcon,
   LogOutIcon,
@@ -39,6 +41,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { ImageInput } from "@/components/ui/image-input"
+import { MarkdownEditor } from "@/components/ui/markdown-editor"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/features/auth/context/auth-context"
 import type { Role } from "@/features/auth/types/auth"
@@ -519,8 +523,133 @@ function DashboardPage() {
             </CardContent>
           </Card>
         </div>
+
+        <ImageInputSampleCard />
+
+        <MarkdownEditorSampleCard />
       </main>
     </div>
+  )
+}
+
+function ImageInputSampleCard() {
+  const [imageFile, setImageFile] = useState<File | null>(null)
+
+  const previewUrl = useMemo(
+    () => (imageFile ? URL.createObjectURL(imageFile) : null),
+    [imageFile],
+  )
+
+  useEffect(() => {
+    if (!previewUrl) {
+      return
+    }
+    return () => {
+      URL.revokeObjectURL(previewUrl)
+    }
+  }, [previewUrl])
+
+  return (
+    <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2 text-base font-medium">
+            <ImageIcon className="size-4 text-primary" />
+            Image Input Sample
+          </CardTitle>
+          <Badge variant="outline">react-photo-editor</Badge>
+        </div>
+        <CardDescription>
+          Select or drop an image to open the photo editor and save the updated
+          file into the input state.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <ImageInput value={imageFile} onChange={setImageFile} />
+
+        {imageFile && previewUrl && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3 sm:flex-row sm:items-center">
+            <img
+              src={previewUrl}
+              alt={imageFile.name}
+              className="h-24 w-36 shrink-0 rounded-xl border border-border/70 bg-background object-contain"
+            />
+            <div className="min-w-0 space-y-1 text-xs">
+              <p className="truncate font-medium text-foreground">
+                {imageFile.name}
+              </p>
+              <p className="text-muted-foreground">
+                Type: <span className="font-mono">{imageFile.type}</span>
+              </p>
+              <p className="text-muted-foreground tabular-nums">
+                Size: {Math.round(imageFile.size / 1024)} KB ({imageFile.size}{" "}
+                bytes)
+              </p>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+const SAMPLE_MARKDOWN = `## Binary Search Complexity
+
+Given a sorted array of $n$ elements, binary search halves the search space each iteration in $O(\\log n)$ time:
+
+$$
+T(n) = T\\left(\\frac{n}{2}\\right) + O(1) \\implies T(n) = \\Theta(\\log n)
+$$
+
+\`\`\`ts
+function binarySearch(nums: number[], target: number): number {
+  let lo = 0, hi = nums.length - 1
+  while (lo <= hi) {
+    const mid = lo + Math.floor((hi - lo) / 2)
+    if (nums[mid] === target) return mid
+    if (nums[mid] < target) lo = mid + 1
+    else hi = mid - 1
+  }
+  return -1
+}
+\`\`\`
+
+> **Tip:** Compute \`lo + Math.floor((hi - lo) / 2)\` to avoid overflow.
+
+| Case | Time | Space |
+| :--- | :--- | :--- |
+| Best | $O(1)$ | $O(1)$ |
+| Average / Worst | $O(\\log n)$ | $O(1)$ |
+
+- [x] Sorted input required
+- [ ] Unsorted input supported`
+
+function MarkdownEditorSampleCard() {
+  const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN)
+
+  return (
+    <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2 text-base font-medium">
+            <FileCode2Icon className="size-4 text-primary" />
+            Markdown &amp; Math Editor Sample
+          </CardTitle>
+          <Badge variant="outline">typeset · KaTeX · Shiki</Badge>
+        </div>
+        <CardDescription>
+          Switch between Write, Split, and Preview modes with full GFM, KaTeX
+          math, and syntax-highlighted code blocks.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <MarkdownEditor
+          value={markdown}
+          onChange={setMarkdown}
+          editorHeightClassName="h-[380px]"
+        />
+      </CardContent>
+    </Card>
   )
 }
 

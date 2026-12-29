@@ -9,6 +9,7 @@ import {
   ChevronsUpDownIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
+  ListChecksIcon,
   LogOutIcon,
   MoonIcon,
   SunIcon,
@@ -72,10 +73,35 @@ const ADMIN_NAV_ITEMS = [
     to: "/admin/users" as const,
     icon: UsersIcon,
   },
+  {
+    title: "MCQs",
+    to: "/admin/mcqs" as const,
+    icon: ListChecksIcon,
+  },
 ] as const
 
 const SECTION_LABELS: Record<string, string> = {
   "/admin/users": "Users",
+  "/admin/mcqs": "MCQs",
+}
+
+function getAdminSectionLabel(pathname: string) {
+  if (SECTION_LABELS[pathname]) {
+    return SECTION_LABELS[pathname]
+  }
+  if (pathname.startsWith("/admin/mcqs/new")) {
+    return "New MCQ"
+  }
+  if (pathname.startsWith("/admin/mcqs/") && pathname.endsWith("/edit")) {
+    return "Edit MCQ"
+  }
+  if (pathname.startsWith("/admin/mcqs")) {
+    return "MCQs"
+  }
+  if (pathname.startsWith("/admin/users")) {
+    return "Users"
+  }
+  return null
 }
 
 function getInitials(name: string): string {
@@ -106,7 +132,7 @@ function AdminShell() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   })
-  const currentSection = SECTION_LABELS[pathname] ?? "Overview"
+  const currentSection = getAdminSectionLabel(pathname) ?? "Overview"
 
   const isDark =
     theme === "dark" ||
@@ -161,7 +187,8 @@ function AdminShell() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {ADMIN_NAV_ITEMS.map((item) => {
-                  const isActive = pathname === item.to
+                  const isActive =
+                    pathname === item.to || pathname.startsWith(`${item.to}/`)
                   return (
                     <SidebarMenuItem key={item.to}>
                       <SidebarMenuButton
