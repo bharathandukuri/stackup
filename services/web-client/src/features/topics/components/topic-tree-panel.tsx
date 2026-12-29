@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState } from "react";
 import {
   ChevronRightIcon,
   FileIcon,
@@ -12,46 +12,41 @@ import {
   SearchIcon,
   Trash2Icon,
   XIcon,
-} from "lucide-react"
-import { cn } from "cn"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+} from "lucide-react";
+import { cn } from "cn";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@/components/ui/collapsible"
+} from "@/components/ui/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+} from "@/components/ui/dropdown-menu";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
-} from "@/components/ui/input-group"
-import { Skeleton } from "@/components/ui/skeleton"
-import { useTopicsQuery } from "@/features/topics/hooks/use-topics-queries"
-import type { TopicNode } from "@/features/topics/types/topic"
+} from "@/components/ui/input-group";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useTopicsQuery } from "@/features/topics/hooks/use-topics-queries";
+import type { TopicNode } from "@/features/topics/types/topic";
 
 export interface TopicTreePanelProps {
-  selectedTopicId: string | null
-  onSelectTopic: (topicId: string | null) => void
-  onCreateSubject: () => void
-  onAddSubtopic: (parentTopic: TopicNode) => void
-  onEditTopic: (topic: TopicNode) => void
-  onDeleteTopic: (topic: TopicNode) => void
-  className?: string
+  selectedTopicId: string | null;
+  onSelectTopic: (topicId: string | null) => void;
+  onCreateSubject: () => void;
+  onAddSubtopic: (parentTopic: TopicNode) => void;
+  onEditTopic: (topic: TopicNode) => void;
+  onDeleteTopic: (topic: TopicNode) => void;
+  className?: string;
 }
 
 export function TopicTreePanel({
@@ -63,34 +58,34 @@ export function TopicTreePanel({
   onDeleteTopic,
   className,
 }: TopicTreePanelProps) {
-  const [searchInput, setSearchInput] = useState("")
-  const [debouncedSearch, setDebouncedSearch] = useState("")
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchInput.trim())
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [searchInput])
+      setDebouncedSearch(searchInput.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
-  const topicsQuery = useTopicsQuery(debouncedSearch)
-  const roots = topicsQuery.data?.roots ?? []
-  const isSearching = debouncedSearch.length > 0
+  const topicsQuery = useTopicsQuery(debouncedSearch);
+  const roots = topicsQuery.data?.roots ?? [];
+  const isSearching = debouncedSearch.length > 0;
 
   const isExpanded = (root: TopicNode) => {
     if (isSearching) {
-      return true
+      return true;
     }
     if (expandedIds[root.id] !== undefined) {
-      return expandedIds[root.id]
+      return expandedIds[root.id];
     }
-    return true
-  }
+    return true;
+  };
 
   const setExpanded = (topicId: string, open: boolean) => {
-    setExpandedIds((prev) => ({ ...prev, [topicId]: open }))
-  }
+    setExpandedIds((prev) => ({ ...prev, [topicId]: open }));
+  };
 
   return (
     <Card
@@ -99,7 +94,7 @@ export function TopicTreePanel({
         className,
       )}
     >
-      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 border-b border-border/70 px-4 py-3">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 border-b border-border/70 px-4">
         <div className="min-w-0">
           <CardTitle className="text-sm font-semibold tracking-tight">
             Topics
@@ -135,8 +130,8 @@ export function TopicTreePanel({
                 size="icon-xs"
                 aria-label="Clear topic filter"
                 onClick={() => {
-                  setSearchInput("")
-                  setDebouncedSearch("")
+                  setSearchInput("");
+                  setDebouncedSearch("");
                 }}
               >
                 <XIcon />
@@ -224,18 +219,18 @@ export function TopicTreePanel({
         </div>
       </CardContent>
     </Card>
-  )
+  );
 }
 
 interface TopicSubjectBranchProps {
-  root: TopicNode
-  open: boolean
-  selectedTopicId: string | null
-  onOpenChange: (open: boolean) => void
-  onSelectTopic: (topicId: string | null) => void
-  onAddSubtopic: (parentTopic: TopicNode) => void
-  onEditTopic: (topic: TopicNode) => void
-  onDeleteTopic: (topic: TopicNode) => void
+  root: TopicNode;
+  open: boolean;
+  selectedTopicId: string | null;
+  onOpenChange: (open: boolean) => void;
+  onSelectTopic: (topicId: string | null) => void;
+  onAddSubtopic: (parentTopic: TopicNode) => void;
+  onEditTopic: (topic: TopicNode) => void;
+  onDeleteTopic: (topic: TopicNode) => void;
 }
 
 function TopicSubjectBranch({
@@ -248,8 +243,8 @@ function TopicSubjectBranch({
   onEditTopic,
   onDeleteTopic,
 }: TopicSubjectBranchProps) {
-  const hasChildren = root.children.length > 0
-  const isSelected = selectedTopicId === root.id
+  const hasChildren = root.children.length > 0;
+  const isSelected = selectedTopicId === root.id;
 
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
@@ -280,9 +275,9 @@ function TopicSubjectBranch({
           size="sm"
           aria-current={isSelected ? "true" : undefined}
           onClick={() => {
-            onSelectTopic(root.id)
+            onSelectTopic(root.id);
             if (hasChildren && !open) {
-              onOpenChange(true)
+              onOpenChange(true);
             }
           }}
           className={cn(
@@ -315,7 +310,7 @@ function TopicSubjectBranch({
         <CollapsibleContent>
           <div className="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-border/60 pl-2">
             {root.children.map((child) => {
-              const childSelected = selectedTopicId === child.id
+              const childSelected = selectedTopicId === child.id;
               return (
                 <div
                   key={child.id}
@@ -344,13 +339,13 @@ function TopicSubjectBranch({
                     onDelete={() => onDeleteTopic(child)}
                   />
                 </div>
-              )
+              );
             })}
           </div>
         </CollapsibleContent>
       )}
     </Collapsible>
-  )
+  );
 }
 
 function TopicNodeMenu({
@@ -360,11 +355,11 @@ function TopicNodeMenu({
   onEdit,
   onDelete,
 }: {
-  topic: TopicNode
-  canAddSubtopic: boolean
-  onAddSubtopic?: () => void
-  onEdit: () => void
-  onDelete: () => void
+  topic: TopicNode;
+  canAddSubtopic: boolean;
+  onAddSubtopic?: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -399,5 +394,5 @@ function TopicNodeMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }
