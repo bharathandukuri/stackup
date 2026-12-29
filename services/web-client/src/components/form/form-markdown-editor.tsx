@@ -1,3 +1,4 @@
+import { useId } from "react"
 import {
   MarkdownEditor,
   type MarkdownEditorProps,
@@ -11,11 +12,12 @@ type BaseMarkdownEditorProps = Omit<
 >
 
 export interface FormMarkdownEditorProps
-  extends FormBaseProps,
+  extends Omit<FormBaseProps, "controlId">,
     BaseMarkdownEditorProps {}
 
 /**
  * TanStack Form-bound wrapper around `MarkdownEditor`.
+ * Uses `useId()` to scope control and label IDs across multiple forms on one page.
  */
 export function FormMarkdownEditor({
   label,
@@ -35,10 +37,13 @@ export function FormMarkdownEditor({
   ...editorProps
 }: FormMarkdownEditorProps) {
   const field = useFieldContext<string>()
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "")
+  const controlId = `${field.name}-${uid}`
   const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
 
   return (
     <FormBase
+      controlId={controlId}
       label={label}
       labelAction={labelAction}
       description={description}
@@ -54,17 +59,20 @@ export function FormMarkdownEditor({
       descriptionClassName={descriptionClassName}
       errorClassName={errorClassName}
     >
-      <MarkdownEditor
-        id={field.name}
-        name={field.name}
-        value={field.state.value ?? ""}
-        onBlur={field.handleBlur}
-        onChange={(nextValue) => field.handleChange(nextValue)}
-        aria-invalid={isInvalid}
-        required={required}
-        disabled={disabled}
-        {...editorProps}
-      />
+      {(
+        <MarkdownEditor
+          id={controlId}
+          name={field.name}
+          value={field.state.value ?? ""}
+          onBlur={field.handleBlur}
+          onChange={(nextValue) => field.handleChange(nextValue)}
+          aria-invalid={isInvalid}
+          aria-label={typeof label === "string" ? label : field.name}
+          required={required}
+          disabled={disabled}
+          {...editorProps}
+        />
+      )}
     </FormBase>
   )
 }

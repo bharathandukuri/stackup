@@ -254,6 +254,65 @@ class MediaStorageIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(content().bytes(pngBytes));
     }
 
+    @Test
+    void strayDiskSweepDryRunLeavesFilesUntouchedUntilDisabledAndIgnoresUnrecognizedFiles() throws Exception {
+        User admin = createAdmin("stray-disk@example.com");
+        byte[] pngBytes = validPng(100, 100);
+        StoredFileInfo backed = mediaStorageService.storeImage(pngBytes, "backed.png", "image/png", admin.getId());
+        Path backedPath = Path.of(mediaProperties.storageDir(), backed.storageKey());
+
+        UUID orphanUuid = UUID.randomUUID();
+        String strayKey = "ab/cd/" + "f".repeat(64) + "-" + orphanUuid + ".png";
+        Path strayPath = Path.of(mediaProperties.storageDir(), strayKey);
+        Files.createDirectories(strayPath.getParent());
+        Files.write(strayPath, pngBytes);
+
+        Path unrelatedPath = Path.of(mediaProperties.storageDir(), "custom-note.txt");
+        Files.writeString(unrelatedPath, "keep me");
+
+        Instant staleMtime = Instant.now().minus(3, ChronoUnit.HOURS);
+        Files.setLastModifiedTime(backedPath, java.nio.file.attribute.FileTime.from(staleMtime));
+        Files.setLastModifiedTime(strayPath, java.nio.file.attribute.FileTime.from(staleMtime));
+        Files.setLastModifiedTime(unrelatedPath, java.nio.file.attribute.FileTime.from(staleMtime));
+
+        // Default config has strayFileCleanupDryRun = true -> detects stray candidate without deleting it
+        assertThat(mediaProperties.strayFileCleanupDryRun()).isTrue();
+        var dryResult = mediaCleanupService.cleanupStrayFilesBefore(Instant.now().minus(1, ChronoUnit.HOURS));
+        assertThat(dryResult.dryRun()).isTrue();
+        assertThat(dryResult.candidateCount()).isEqualTo(1);
+        assertThat(dryResult.deletedCount()).isZero();
+        assertThat(Files.isRegularFile(strayPath)).isTrue();
+        assertThat(Files.isRegularFile(backedPath)).isTrue();
+        assertThat(Files.isRegularFile(unrelatedPath)).isTrue();
+
+        // Active mode (dryRun = false) deletes ONLY matching unbacked stray file, preserving DB-backed & unrelated files
+        com.stackup.assessment_service.media.config.MediaProperties activeProps =
+                new com.stackup.assessment_service.media.config.MediaProperties(
+                        mediaProperties.storageDir(),
+                        mediaProperties.publicUrlPrefix(),
+                        mediaProperties.maxFileSize(),
+                        mediaProperties.maxImageWidth(),
+                        mediaProperties.maxImageHeight(),
+                        mediaProperties.maxImagePixels(),
+                        mediaProperties.orphanGracePeriod(),
+                        mediaProperties.cleanupCron(),
+                        false);
+        com.stackup.assessment_service.media.service.MediaCleanupService activeCleanupService =
+                new com.stackup.assessment_service.media.service.MediaCleanupService(
+                        storedFileRepository,
+                        new com.stackup.assessment_service.media.service.LocalMediaStorageBackend(activeProps),
+                        List.of(id -> false),
+                        activeProps,
+                        transactionTemplate.getTransactionManager());
+        var activeResult = activeCleanupService.cleanupStrayFilesBefore(Instant.now().minus(1, ChronoUnit.HOURS));
+        assertThat(activeResult.dryRun()).isFalse();
+        assertThat(activeResult.candidateCount()).isEqualTo(1);
+        assertThat(activeResult.deletedCount()).isEqualTo(1);
+        assertThat(Files.exists(strayPath)).isFalse();
+        assertThat(Files.isRegularFile(backedPath)).isTrue();
+        assertThat(Files.isRegularFile(unrelatedPath)).isTrue();
+    }
+
     private User createAdmin(String email) {
         User user = new User();
         user.setEmail(email);

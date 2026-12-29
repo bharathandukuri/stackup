@@ -1,5 +1,6 @@
 import { createFormHook } from "@tanstack/react-form"
 import { fieldContext, formContext } from "./form-context"
+import { FormCodeEditor } from "./form-code-editor"
 import { FormImageInput } from "./form-image-input"
 import { FormInput } from "./form-input"
 import { FormMarkdownEditor } from "./form-markdown-editor"
@@ -11,6 +12,7 @@ export const { useAppForm, withForm, withFieldGroup, useTypedAppFormContext } =
     fieldContext,
     formContext,
     fieldComponents: {
+      CodeEditor: FormCodeEditor,
       Input: FormInput,
       Number: FormNumber,
       ImageInput: FormImageInput,

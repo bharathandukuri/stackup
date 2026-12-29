@@ -1,5 +1,15 @@
 const UPLOAD_PREFIX = "upload://"
 
+export const DEFAULT_ALLOWED_IMAGE_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+])
+
+export const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+export const DEFAULT_MAX_REQUEST_BYTES = 24 * 1024 * 1024
+
 function normalizeReferenceLabel(label: string): string {
   return label.trim().toLowerCase().replace(/\s+/g, " ")
 }
@@ -55,7 +65,6 @@ export function stripMarkdownCode(markdown: string): string {
     nonCodeLines.push(line)
   }
 
-  // Strip inline code spans (`...`, ``...``) while preventing cross-paragraph leakage.
   const blockStripped = nonCodeLines.join("\n")
   return blockStripped.replace(/(`+)([\s\S]*?)\1/g, (full, _ticks, inner: string) =>
     inner.includes("\n\n") ? full : " ",
@@ -158,9 +167,8 @@ function extractHtmlImgSrcs(scrubbedMarkdown: string): string[] {
 }
 
 /**
- * Extracts all active `upload://<key>` placeholders from a single Markdown string,
- * matching backend `MarkdownMediaService` rules (inline images, reference images,
- * reference definitions, and raw HTML `<img>` elements outside code blocks/spans).
+ * Extracts active `upload://<key>` placeholders from Markdown (inline images,
+ * reference images/definitions, and HTML `<img>` elements outside code blocks/spans).
  */
 export function extractUploadKeys(markdown: string): string[] {
   if (!markdown || !markdown.includes(UPLOAD_PREFIX)) {

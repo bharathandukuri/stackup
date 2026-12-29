@@ -135,5 +135,36 @@ class StoredFileRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertThat(touched).isEqualTo(1);
         assertThat(storedFileRepository.findById(referencedId).orElseThrow().getLastUsedAt())
                 .isAfter(staleTime);
+
+        // lockByIdsForUpdate & lockAndTouchExistingFileIds lock existing rows and omit missing IDs
+        UUID nonExistentId = UUID.randomUUID();
+        var locked = transactionTemplate.execute(
+                status -> storedFileRepository.lockByIdsForUpdate(List.of(referencedId, nonExistentId)));
+        assertThat(locked).containsExactly(referencedId);
+
+        Instant beforeLockTouch = storedFileRepository.findById(referencedId).orElseThrow().getLastUsedAt();
+        var touchedLocked = transactionTemplate.execute(
+                status -> storedFileRepository.lockAndTouchExistingFileIds(List.of(referencedId, nonExistentId)));
+        assertThat(touchedLocked).containsExactly(referencedId);
+        assertThat(storedFileRepository.findById(referencedId).orElseThrow().getLastUsedAt())
+                .isAfterOrEqualTo(beforeLockTouch);
+
+        // findExistingStorageKeys filters present keys cleanly
+        String refKey = "22/22/" + hash2 + "-" + referencedId + ".webp";
+        assertThat(storedFileRepository.findExistingStorageKeys(List.of(refKey, "aa/bb/missing.png")))
+                .containsExactly(refKey);
+
+        // deleteUnreferencedByIds deletes an unreferenced file immediately without cutoff while sparing referenced
+        UUID freshUnreferenced = UUID.randomUUID();
+        String hash3 = "3".repeat(64);
+        String freshKey = "33/33/" + hash3 + "-" + freshUnreferenced + ".png";
+        storedFileRepository.upsertStoredFile(new UpsertStoredFileCommand(
+                freshUnreferenced, hash3, freshKey, "image/png", 64L, "fresh.png", 8, 8, null));
+
+        List<String> immediateDeleted = transactionTemplate.execute(
+                status -> storedFileRepository.deleteUnreferencedByIds(List.of(freshUnreferenced, referencedId)));
+        assertThat(immediateDeleted).containsExactly(freshKey);
+        assertThat(storedFileRepository.findById(freshUnreferenced)).isEmpty();
+        assertThat(storedFileRepository.findById(referencedId)).isPresent();
     }
 }

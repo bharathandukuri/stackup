@@ -505,4 +505,96 @@
     ) {
     margin-block-start: 0;
   }
+
+  .typeset .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.3em 0;
+  }
+}
+
+/* Callouts */
+:root {
+  --callout-radius: var(--radius, 0.625rem);
+  --callout-border-width: 3px;
+  --mermaid-bg: var(--card);
+  --mermaid-border: var(--border);
+  --mermaid-radius: var(--radius, 0.625rem);
+  --mermaid-padding: 1rem;
+}
+
+[data-slot="markdown-callout"] {
+  margin-block-start: var(--typeset-flow, 1.25em);
+  border: 1px solid color-mix(in oklab, var(--callout-color) 35%, transparent);
+  background: color-mix(in oklab, var(--callout-color) 8%, var(--card));
+  border-left: var(--callout-border-width) solid var(--callout-color);
+  border-radius: var(--callout-radius);
+  padding: 0.7em 1em;
+  font-family: var(--font-sans, inherit);
+  font-size: 0.94em;
+}
+
+[data-slot="markdown-callout-title"] {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 600;
+  color: var(--callout-color);
+  margin-bottom: 0.25em;
+}
+
+[data-slot="markdown-callout-title"] svg {
+  width: 1.05em;
+  height: 1.05em;
+}
+
+[data-slot="markdown-callout"] > * + * {
+  margin-block-start: 0.5em;
+}
+
+/* Mermaid Renderer */
+[data-slot="mermaid-renderer"] {
+  margin-block-start: var(--typeset-flow, 1.25em);
+  position: relative;
+  border: 1px solid var(--mermaid-border);
+  border-radius: var(--mermaid-radius);
+  background: var(--mermaid-bg);
+  padding: var(--mermaid-padding);
+  display: flex;
+  justify-content: center;
+}
+
+[data-slot="mermaid-renderer"] svg {
+  max-width: 100%;
+  height: auto;
+}
+
+[data-slot="mermaid-tools"] {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  gap: 0.25rem;
+  opacity: 0.65;
+  transition: opacity 0.15s;
+}
+
+[data-slot="mermaid-renderer"]:hover [data-slot="mermaid-tools"],
+[data-slot="mermaid-renderer"]:focus-within [data-slot="mermaid-tools"] {
+  opacity: 1;
+}
+
+@media print {
+  [data-slot="code-block"] [data-slot="code-block-content"] {
+    overflow: visible !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+  }
+
+  [data-slot="code-block"],
+  [data-slot="markdown-callout"],
+  [data-slot="mermaid-renderer"],
+  img {
+    break-inside: avoid;
+  }
 }

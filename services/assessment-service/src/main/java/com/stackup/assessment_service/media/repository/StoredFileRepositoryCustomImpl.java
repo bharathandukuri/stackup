@@ -10,7 +10,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -83,6 +85,20 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
             LIMIT :limit
             """;
 
+    private static final String LOCK_BY_IDS_SQL = """
+            SELECT id
+            FROM stored_files
+            WHERE id IN (:ids)
+            ORDER BY id ASC
+            FOR UPDATE
+            """;
+
+    private static final String TOUCH_BY_IDS_SQL = """
+            UPDATE stored_files
+            SET last_used_at = NOW()
+            WHERE id IN (:ids)
+            """;
+
     private static final String DELETE_BY_IDS_SQL = """
             DELETE FROM stored_files
             WHERE id IN (:ids)
@@ -91,6 +107,21 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
                   SELECT 1 FROM mcq_media_refs r WHERE r.file_id = stored_files.id
               )
             RETURNING storage_key
+            """;
+
+    private static final String DELETE_UNREFERENCED_BY_IDS_SQL = """
+            DELETE FROM stored_files
+            WHERE id IN (:ids)
+              AND NOT EXISTS (
+                  SELECT 1 FROM mcq_media_refs r WHERE r.file_id = stored_files.id
+              )
+            RETURNING storage_key
+            """;
+
+    private static final String FIND_EXISTING_STORAGE_KEYS_SQL = """
+            SELECT storage_key
+            FROM stored_files
+            WHERE storage_key IN (:storageKeys)
             """;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
@@ -145,6 +176,34 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
     }
 
     @Override
+    public Set<UUID> lockByIdsForUpdate(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Set.of();
+        }
+        List<UUID> sortedUnique = ids.stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
+        if (sortedUnique.isEmpty()) {
+            return Set.of();
+        }
+        List<UUID> locked = jdbcTemplate.queryForList(
+                LOCK_BY_IDS_SQL,
+                new MapSqlParameterSource("ids", sortedUnique),
+                UUID.class);
+        return new LinkedHashSet<>(locked);
+    }
+
+    @Override
+    public Set<UUID> lockAndTouchExistingFileIds(Collection<UUID> ids) {
+        Set<UUID> locked = lockByIdsForUpdate(ids);
+        if (locked.isEmpty()) {
+            return Set.of();
+        }
+        jdbcTemplate.update(
+                TOUCH_BY_IDS_SQL,
+                new MapSqlParameterSource("ids", locked));
+        return locked;
+    }
+
+    @Override
     public List<String> deleteUnreferencedByIdsBefore(Collection<UUID> ids, Instant cutoff) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
@@ -153,6 +212,29 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
                 .addValue("ids", ids)
                 .addValue("cutoff", OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC));
         return jdbcTemplate.queryForList(DELETE_BY_IDS_SQL, deleteParams, String.class);
+    }
+
+    @Override
+    public List<String> deleteUnreferencedByIds(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.queryForList(
+                DELETE_UNREFERENCED_BY_IDS_SQL,
+                new MapSqlParameterSource("ids", ids),
+                String.class);
+    }
+
+    @Override
+    public Set<String> findExistingStorageKeys(Collection<String> storageKeys) {
+        if (storageKeys == null || storageKeys.isEmpty()) {
+            return Set.of();
+        }
+        List<String> existing = jdbcTemplate.queryForList(
+                FIND_EXISTING_STORAGE_KEYS_SQL,
+                new MapSqlParameterSource("storageKeys", storageKeys),
+                String.class);
+        return new LinkedHashSet<>(existing);
     }
 
     private static UpsertedStoredFile mapUpsertedRow(ResultSet rs, int rowNum) throws SQLException {

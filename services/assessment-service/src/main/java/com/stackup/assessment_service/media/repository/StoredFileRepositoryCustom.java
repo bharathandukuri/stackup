@@ -4,11 +4,16 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public interface StoredFileRepositoryCustom {
 
     UpsertedStoredFile upsertStoredFile(UpsertStoredFileCommand command);
+
+    Set<UUID> lockByIdsForUpdate(Collection<UUID> ids);
+
+    Set<UUID> lockAndTouchExistingFileIds(Collection<UUID> ids);
 
     List<OrphanCandidate> lockOrphanCandidatesBefore(
             Instant cutoff,
@@ -17,6 +22,10 @@ public interface StoredFileRepositoryCustom {
             int limit);
 
     List<String> deleteUnreferencedByIdsBefore(Collection<UUID> ids, Instant cutoff);
+
+    List<String> deleteUnreferencedByIds(Collection<UUID> ids);
+
+    Set<String> findExistingStorageKeys(Collection<String> storageKeys);
 
     record UpsertStoredFileCommand(
             UUID candidateId,

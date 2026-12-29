@@ -116,14 +116,22 @@ public class MediaStorageService {
                 .orElseThrow(() -> new ResourceNotFoundException("Media file content not found"));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Set<UUID> findExistingFileIds(Collection<UUID> ids) {
         if (ids == null || ids.isEmpty()) {
             return Set.of();
         }
-        Set<UUID> existing = new HashSet<>();
-        storedFileRepository.findAllById(ids).forEach(file -> existing.add(file.getId()));
-        return existing;
+        return storedFileRepository.lockByIdsForUpdate(ids);
+    }
+
+    @Transactional
+    public Set<UUID> lockStoredFilesByIds(Collection<UUID> ids) {
+        return storedFileRepository.lockByIdsForUpdate(ids);
+    }
+
+    @Transactional
+    public Set<UUID> lockAndTouchExistingFileIds(Collection<UUID> ids) {
+        return storedFileRepository.lockAndTouchExistingFileIds(ids);
     }
 
     @Transactional

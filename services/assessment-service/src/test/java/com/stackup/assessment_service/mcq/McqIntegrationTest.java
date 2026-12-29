@@ -13,8 +13,15 @@ import com.stackup.assessment_service.mcq.model.McqSelectionMode;
 import com.stackup.assessment_service.mcq.model.McqStatus;
 import com.stackup.assessment_service.mcq.repository.McqMediaRefRepository;
 import com.stackup.assessment_service.mcq.repository.McqRepository;
+import com.stackup.assessment_service.mcq.service.MarkdownMediaService;
+import com.stackup.assessment_service.mcq.service.McqService;
+import com.stackup.assessment_service.mcq.service.McqUsageGuard;
+import com.stackup.assessment_service.media.exception.MediaStorageException;
 import com.stackup.assessment_service.media.repository.StoredFileRepository;
 import com.stackup.assessment_service.media.service.MediaCleanupService;
+import com.stackup.assessment_service.media.service.MediaDeletionService;
+import com.stackup.assessment_service.media.service.MediaStorageBackend;
+import com.stackup.assessment_service.media.service.MediaStorageService;
 import com.stackup.assessment_service.media.service.MediaUsageGuard;
 import com.stackup.assessment_service.testsupport.AbstractIntegrationTest;
 import com.stackup.assessment_service.topic.dto.CreateTopicRequest;
@@ -30,6 +37,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -89,7 +97,28 @@ class McqIntegrationTest extends AbstractIntegrationTest {
     private MediaUsageGuard mediaUsageGuard;
 
     @Autowired
+    private McqUsageGuard mcqUsageGuard;
+
+    @Autowired
     private TopicUsageGuard topicUsageGuard;
+
+    @Autowired
+    private McqService mcqService;
+
+    @Autowired
+    private MarkdownMediaService markdownMediaService;
+
+    @Autowired
+    private MediaStorageService mediaStorageService;
+
+    @Autowired
+    private MediaDeletionService mediaDeletionService;
+
+    @Autowired
+    private MediaStorageBackend mediaStorageBackend;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @Test
     void fullMultipartLifecycleFiltersRawHtmlAndPublicMediaServing() throws Exception {
@@ -280,15 +309,15 @@ class McqIntegrationTest extends AbstractIntegrationTest {
         assertThat(storedFileRepository.findById(fileId)).isPresent();
         assertThat(Files.isRegularFile(diskPath)).isTrue();
 
-        // Delete MCQ #2 -> now unreferenced -> cleanup deletes DB row and physical file
+        // Delete MCQ #2 -> now unreferenced -> deleted immediately on commit, so fallback cleanup finds nothing
         mockMvc.perform(delete("/mcqs/{id}", mcq2Id)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
                 .andExpect(status().isNoContent());
 
         assertThat(mediaUsageGuard.isFileInUse(fileId)).isFalse();
-        assertThat(mediaCleanupService.cleanupOrphans()).isEqualTo(1);
         assertThat(storedFileRepository.findById(fileId)).isEmpty();
         assertThat(Files.exists(diskPath)).isFalse();
+        assertThat(mediaCleanupService.cleanupOrphans()).isZero();
     }
 
     @Test
@@ -644,6 +673,565 @@ class McqIntegrationTest extends AbstractIntegrationTest {
         Mcq untouched = mcqRepository.findById(validId).orElseThrow();
         assertThat(untouched.getTopicId()).isEqualTo(topicA);
         assertThat(untouched.getStatus()).isEqualTo(McqStatus.DRAFT);
+    }
+
+    @Test
+    void immediateCleanupOnUpdateAndBulkDeleteDeletesOnlyUnreferencedMedia() throws Exception {
+        String adminJwt = createUserAndJwt("immediate-cleanup@example.com", Role.ADMIN);
+        UUID topicId = createTopic(adminJwt, "Immediate Cleanup Topic", null, 0);
+
+        byte[] imgA = validPng(120, 80);
+        byte[] imgB = validPng(140, 90);
+        byte[] sharedImg = validPng(160, 100);
+
+        // Create MCQ 1 with imgA + sharedImg
+        CreateMcqRequest req1 = new CreateMcqRequest(
+                topicId,
+                "MCQ1 ![a](upload://a) ![s](upload://s)",
+                null,
+                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                McqDifficulty.EASY,
+                McqSelectionMode.SINGLE,
+                McqStatus.DRAFT,
+                Map.of("a", "a.png", "s", "s.png"));
+        MvcResult res1 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(req1))
+                        .file(new MockMultipartFile("images", "a.png", "image/png", imgA))
+                        .file(new MockMultipartFile("images", "s.png", "image/png", sharedImg))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode created1 = objectMapper.readTree(res1.getResponse().getContentAsString());
+        UUID mcq1Id = UUID.fromString(created1.get("id").asString());
+        List<UUID> mcq1Files = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).stream().toList();
+        assertThat(mcq1Files).hasSize(2);
+
+        // Update MCQ 1 to replace imgA with new imgB while removing sharedImg too
+        UUID fileA = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).stream()
+                .filter(fid -> storedFileRepository.findById(fid).orElseThrow().getWidth() == 120)
+                .findFirst().orElseThrow();
+        UUID fileShared = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).stream()
+                .filter(fid -> storedFileRepository.findById(fid).orElseThrow().getWidth() == 160)
+                .findFirst().orElseThrow();
+        String keyA = storedFileRepository.findById(fileA).orElseThrow().getStorageKey();
+        String keyShared = storedFileRepository.findById(fileShared).orElseThrow().getStorageKey();
+
+        // First create MCQ 2 reusing sharedImg so sharedImg survives MCQ 1 update
+        CreateMcqRequest req2 = new CreateMcqRequest(
+                topicId,
+                "MCQ2 ![s](/api/media/" + fileShared + ")",
+                null,
+                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                McqDifficulty.EASY,
+                McqSelectionMode.SINGLE,
+                McqStatus.DRAFT,
+                Map.of());
+        MvcResult res2 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(req2))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq2Id = UUID.fromString(objectMapper.readTree(res2.getResponse().getContentAsString()).get("id").asString());
+
+        UpdateMcqRequest updateReq = new UpdateMcqRequest(
+                topicId,
+                "Updated MCQ1 ![b](upload://b)",
+                null,
+                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                McqDifficulty.MEDIUM,
+                McqSelectionMode.SINGLE,
+                McqStatus.DRAFT,
+                Map.of("b", "b.png"),
+                0L);
+        mockMvc.perform(multipart(HttpMethod.PUT, "/mcqs/{id}", mcq1Id)
+                        .file(jsonPart(updateReq))
+                        .file(new MockMultipartFile("images", "b.png", "image/png", imgB))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isOk());
+
+        // fileA is removed immediately on commit; fileShared remains alive because MCQ 2 uses it
+        assertThat(storedFileRepository.findById(fileA)).isEmpty();
+        assertThat(Files.exists(Path.of(mediaProperties.storageDir(), keyA))).isFalse();
+        assertThat(storedFileRepository.findById(fileShared)).isPresent();
+        assertThat(Files.isRegularFile(Path.of(mediaProperties.storageDir(), keyShared))).isTrue();
+
+        UUID fileB = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).iterator().next();
+        String keyB = storedFileRepository.findById(fileB).orElseThrow().getStorageKey();
+
+        // Create MCQ 3 also referencing sharedImg so sharedImg survives bulk deleting MCQ 1 + MCQ 2
+        UUID mcq3Id = createSimpleMcq(
+                adminJwt,
+                topicId,
+                "MCQ3 ![s](/api/media/" + fileShared + ")",
+                McqDifficulty.EASY,
+                McqStatus.DRAFT);
+
+        // Bulk delete MCQ 1 & MCQ 2 -> fileB deleted immediately, fileShared survives because MCQ 3 still uses it
+        mockMvc.perform(post("/mcqs/bulk/delete")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new BulkMcqIdsRequest(List.of(mcq1Id, mcq2Id)))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affectedCount").value(2));
+
+        assertThat(storedFileRepository.findById(fileB)).isEmpty();
+        assertThat(Files.exists(Path.of(mediaProperties.storageDir(), keyB))).isFalse();
+        assertThat(storedFileRepository.findById(fileShared)).isPresent();
+        assertThat(Files.isRegularFile(Path.of(mediaProperties.storageDir(), keyShared))).isTrue();
+
+        // Deleting MCQ 3 removes the final reference -> fileShared deleted immediately
+        mockMvc.perform(delete("/mcqs/{id}", mcq3Id)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isNoContent());
+
+        assertThat(storedFileRepository.findById(fileShared)).isEmpty();
+        assertThat(Files.exists(Path.of(mediaProperties.storageDir(), keyShared))).isFalse();
+    }
+
+    @Test
+    void concurrentUpdatesSwappingImagesNeverDeadlockOrReturn500() throws Exception {
+        String adminJwt = createUserAndJwt("swap-race@example.com", Role.ADMIN);
+        UUID topicId = createTopic(adminJwt, "Swap Race Topic", null, 0);
+
+        byte[] img1 = validPng(111, 70);
+        byte[] img2 = validPng(222, 80);
+
+        MvcResult res1 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "M1 ![1](upload://i1)",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of("i1", "1.png"))))
+                        .file(new MockMultipartFile("images", "1.png", "image/png", img1))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq1Id = UUID.fromString(objectMapper.readTree(res1.getResponse().getContentAsString()).get("id").asString());
+        UUID file1Id = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).iterator().next();
+
+        MvcResult res2 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "M2 ![2](upload://i2)",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of("i2", "2.png"))))
+                        .file(new MockMultipartFile("images", "2.png", "image/png", img2))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq2Id = UUID.fromString(objectMapper.readTree(res2.getResponse().getContentAsString()).get("id").asString());
+        UUID file2Id = mcqMediaRefRepository.findFileIdsByMcqId(mcq2Id).iterator().next();
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> updateM1ToF2 = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return mockMvc.perform(multipart(HttpMethod.PUT, "/mcqs/{id}", mcq1Id)
+                                .file(jsonPart(new UpdateMcqRequest(
+                                        topicId,
+                                        "M1 swapped ![f2](/api/media/" + file2Id + ")",
+                                        null,
+                                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                        McqDifficulty.EASY,
+                                        McqSelectionMode.SINGLE,
+                                        McqStatus.DRAFT,
+                                        Map.of(),
+                                        0L)))
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                        .andReturn().getResponse().getStatus();
+            };
+
+            Callable<Integer> updateM2ToF1 = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return mockMvc.perform(multipart(HttpMethod.PUT, "/mcqs/{id}", mcq2Id)
+                                .file(jsonPart(new UpdateMcqRequest(
+                                        topicId,
+                                        "M2 swapped ![f1](/api/media/" + file1Id + ")",
+                                        null,
+                                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                        McqDifficulty.EASY,
+                                        McqSelectionMode.SINGLE,
+                                        McqStatus.DRAFT,
+                                        Map.of(),
+                                        0L)))
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                        .andReturn().getResponse().getStatus();
+            };
+
+            Future<Integer> f1 = pool.submit(updateM1ToF2);
+            Future<Integer> f2 = pool.submit(updateM2ToF1);
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            int status1 = f1.get(15, TimeUnit.SECONDS);
+            int status2 = f2.get(15, TimeUnit.SECONDS);
+            // Neither request fails with a 500 deadlock or FK violation:
+            // one commits first, removing its unreferenced source file, so the second either succeeds or returns 400.
+            assertThat(List.of(status1, status2))
+                    .allSatisfy(code -> assertThat(code).isIn(200, 400));
+            assertThat(List.of(status1, status2)).contains(200);
+        }
+    }
+
+    @Test
+    void concurrentUpdatesSwappingSharedImagesBothFinishWith200() throws Exception {
+        String adminJwt = createUserAndJwt("swap-shared@example.com", Role.ADMIN);
+        UUID topicId = createTopic(adminJwt, "Swap Shared Topic", null, 0);
+
+        byte[] img1 = validPng(115, 70);
+        byte[] img2 = validPng(225, 80);
+
+        MvcResult res1 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "M1 ![1](upload://i1)",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of("i1", "1.png"))))
+                        .file(new MockMultipartFile("images", "1.png", "image/png", img1))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq1Id = UUID.fromString(objectMapper.readTree(res1.getResponse().getContentAsString()).get("id").asString());
+        UUID file1Id = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).iterator().next();
+
+        MvcResult res2 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "M2 ![2](upload://i2)",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of("i2", "2.png"))))
+                        .file(new MockMultipartFile("images", "2.png", "image/png", img2))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq2Id = UUID.fromString(objectMapper.readTree(res2.getResponse().getContentAsString()).get("id").asString());
+        UUID file2Id = mcqMediaRefRepository.findFileIdsByMcqId(mcq2Id).iterator().next();
+
+        // Anchor MCQ keeps both files referenced so neither disappears mid-swap
+        createSimpleMcq(
+                adminJwt,
+                topicId,
+                "Anchor ![f1](/api/media/" + file1Id + ") ![f2](/api/media/" + file2Id + ")",
+                McqDifficulty.EASY,
+                McqStatus.DRAFT);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> updateM1ToF2 = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return mockMvc.perform(multipart(HttpMethod.PUT, "/mcqs/{id}", mcq1Id)
+                                .file(jsonPart(new UpdateMcqRequest(
+                                        topicId,
+                                        "M1 -> f2 ![f2](/api/media/" + file2Id + ")",
+                                        null,
+                                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                        McqDifficulty.EASY,
+                                        McqSelectionMode.SINGLE,
+                                        McqStatus.DRAFT,
+                                        Map.of(),
+                                        0L)))
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                        .andReturn().getResponse().getStatus();
+            };
+
+            Callable<Integer> updateM2ToF1 = () -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return mockMvc.perform(multipart(HttpMethod.PUT, "/mcqs/{id}", mcq2Id)
+                                .file(jsonPart(new UpdateMcqRequest(
+                                        topicId,
+                                        "M2 -> f1 ![f1](/api/media/" + file1Id + ")",
+                                        null,
+                                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                        McqDifficulty.EASY,
+                                        McqSelectionMode.SINGLE,
+                                        McqStatus.DRAFT,
+                                        Map.of(),
+                                        0L)))
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                        .andReturn().getResponse().getStatus();
+            };
+
+            Future<Integer> f1 = pool.submit(updateM1ToF2);
+            Future<Integer> f2 = pool.submit(updateM2ToF1);
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            assertThat(f1.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(f2.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(storedFileRepository.findById(file1Id)).isPresent();
+            assertThat(storedFileRepository.findById(file2Id)).isPresent();
+        }
+    }
+
+    @Test
+    void referencingDeletedFileOnSaveOrDuplicateReturns400AndRolledBackUpdateOrDeleteKeepsRowAndFile() throws Exception {
+        String adminJwt = createUserAndJwt("missing-or-rollback@example.com", Role.ADMIN);
+        UUID topicId = createTopic(adminJwt, "Deleted Ref Topic", null, 0);
+
+        byte[] imgBytes = validPng(125, 75);
+        MvcResult createRes = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "Has ![img](upload://k1)",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of("k1", "k1.png"))))
+                        .file(new MockMultipartFile("images", "k1.png", "image/png", imgBytes))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq1Id = UUID.fromString(objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asString());
+        UUID fileId = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).iterator().next();
+        String storageKey = storedFileRepository.findById(fileId).orElseThrow().getStorageKey();
+        Path diskPath = Path.of(mediaProperties.storageDir(), storageKey);
+
+        // Rolled-back delete inside a transaction keeps BOTH DB row and physical file
+        transactionTemplate.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            mcqService.deleteMcq(mcq1Id);
+        });
+        assertThat(mcqRepository.findById(mcq1Id)).isPresent();
+        assertThat(storedFileRepository.findById(fileId)).isPresent();
+        assertThat(Files.isRegularFile(diskPath)).isTrue();
+
+        // Rolled-back update removing image also keeps BOTH DB row and physical file
+        transactionTemplate.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            mcqService.updateMcq(
+                    mcq1Id,
+                    new UpdateMcqRequest(
+                            topicId,
+                            "Plain text",
+                            null,
+                            List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                            McqDifficulty.EASY,
+                            McqSelectionMode.SINGLE,
+                            McqStatus.DRAFT,
+                            Map.of(),
+                            0L),
+                    List.of(),
+                    null);
+        });
+        assertThat(storedFileRepository.findById(fileId)).isPresent();
+        assertThat(Files.isRegularFile(diskPath)).isTrue();
+
+        // Delete MCQ1 for real -> fileId deleted immediately
+        mockMvc.perform(delete("/mcqs/{id}", mcq1Id)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isNoContent());
+        assertThat(storedFileRepository.findById(fileId)).isEmpty();
+
+        // Now saving or updating with /api/media/<deletedId> returns 400 BAD_REQUEST, not FK 500
+        mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "Stale ref ![gone](/api/media/" + fileId + ")",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of())))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        UUID mcq2Id = createSimpleMcq(adminJwt, topicId, "Existing clean MCQ", McqDifficulty.EASY, McqStatus.DRAFT);
+        mockMvc.perform(multipart(HttpMethod.PUT, "/mcqs/{id}", mcq2Id)
+                        .file(jsonPart(new UpdateMcqRequest(
+                                topicId,
+                                "Update stale ref ![gone](/api/media/" + fileId + ")",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of(),
+                                0L)))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+    }
+
+    @Test
+    void deadlockRetryStartsFreshTransactionAndLeavesNoExtraRowsOrFiles() throws Exception {
+        String adminJwt = createUserAndJwt("deadlock-retry@example.com", Role.ADMIN);
+        UUID topicId = createTopic(adminJwt, "Retry Topic", null, 0);
+        byte[] imgBytes = validPng(130, 85);
+
+        var txIds = new java.util.ArrayList<Long>();
+        var attempts = new java.util.concurrent.atomic.AtomicInteger(0);
+        McqRepository failingOnceRepo = (McqRepository) java.lang.reflect.Proxy.newProxyInstance(
+                McqRepository.class.getClassLoader(),
+                new Class<?>[]{McqRepository.class},
+                (proxy, method, args) -> {
+                    Object res = method.invoke(mcqRepository, args);
+                    if ("saveAndFlush".equals(method.getName())) {
+                        Long txId = jdbcTemplate.queryForObject("SELECT txid_current()", Long.class);
+                        txIds.add(txId);
+                        if (attempts.incrementAndGet() == 1) {
+                            throw new org.springframework.dao.CannotAcquireLockException("Simulated 40P01 deadlock");
+                        }
+                    }
+                    return res;
+                });
+
+        var retryingService = new com.stackup.assessment_service.mcq.service.McqService(
+                failingOnceRepo,
+                mcqMediaRefRepository,
+                topicRepository,
+                markdownMediaService,
+                mediaStorageService,
+                mediaDeletionService,
+                mcqUsageGuard,
+                transactionTemplate.getTransactionManager());
+
+        var response = retryingService.createMcq(
+                new CreateMcqRequest(
+                        topicId,
+                        "Retry upload ![r](upload://r1)",
+                        null,
+                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                        McqDifficulty.MEDIUM,
+                        McqSelectionMode.SINGLE,
+                        McqStatus.DRAFT,
+                        Map.of("r1", "r1.png")),
+                List.of(new MockMultipartFile("images", "r1.png", "image/png", imgBytes)),
+                null);
+
+        assertThat(attempts.get()).isEqualTo(2);
+        assertThat(txIds).hasSize(2);
+        assertThat(txIds.get(0)).isNotEqualTo(txIds.get(1));
+        assertThat(response.id()).isNotNull();
+        // Attempt 1 rolled back its stored_files row AND deleted its physical file; only attempt 2's row & file remain.
+        assertThat(storedFileRepository.count()).isEqualTo(1L);
+        assertThat(countRegularFiles(Path.of(mediaProperties.storageDir()))).isEqualTo(1L);
+    }
+
+    @Test
+    void failedFileUnlinkOnUpdateOrDeleteStillCommitsWithoutFailingRequest() throws Exception {
+        String adminJwt = createUserAndJwt("unlink-error@example.com", Role.ADMIN);
+        UUID topicId = createTopic(adminJwt, "Unlink Failure Topic", null, 0);
+        byte[] img1 = validPng(120, 80);
+        byte[] img2 = validPng(140, 90);
+
+        MvcResult res1 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "First ![i1](upload://i1)",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of("i1", "i1.png"))))
+                        .file(new MockMultipartFile("images", "i1.png", "image/png", img1))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq1Id = UUID.fromString(objectMapper.readTree(res1.getResponse().getContentAsString()).get("id").asString());
+        UUID file1Id = mcqMediaRefRepository.findFileIdsByMcqId(mcq1Id).iterator().next();
+
+        MvcResult res2 = mockMvc.perform(multipart("/mcqs")
+                        .file(jsonPart(new CreateMcqRequest(
+                                topicId,
+                                "Second ![i2](upload://i2)",
+                                null,
+                                List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                                McqDifficulty.EASY,
+                                McqSelectionMode.SINGLE,
+                                McqStatus.DRAFT,
+                                Map.of("i2", "i2.png"))))
+                        .file(new MockMultipartFile("images", "i2.png", "image/png", img2))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID mcq2Id = UUID.fromString(objectMapper.readTree(res2.getResponse().getContentAsString()).get("id").asString());
+        UUID file2Id = mcqMediaRefRepository.findFileIdsByMcqId(mcq2Id).iterator().next();
+
+        MediaStorageBackend failingDeleteBackend = new MediaStorageBackend() {
+            @Override
+            public void writeAtomically(String storageKey, byte[] bytes) {
+                mediaStorageBackend.writeAtomically(storageKey, bytes);
+            }
+
+            @Override
+            public java.util.Optional<org.springframework.core.io.Resource> loadAsResource(String storageKey) {
+                return mediaStorageBackend.loadAsResource(storageKey);
+            }
+
+            @Override
+            public boolean exists(String storageKey) {
+                return mediaStorageBackend.exists(storageKey);
+            }
+
+            @Override
+            public boolean deleteIfExists(String storageKey) {
+                throw new MediaStorageException("Simulated post-commit disk unlink error");
+            }
+        };
+
+        MediaDeletionService failingDeletionService = new MediaDeletionService(
+                storedFileRepository,
+                failingDeleteBackend,
+                List.of(mediaUsageGuard));
+        McqService serviceWithFailingDelete = new McqService(
+                mcqRepository,
+                mcqMediaRefRepository,
+                topicRepository,
+                markdownMediaService,
+                mediaStorageService,
+                failingDeletionService,
+                mcqUsageGuard,
+                transactionTemplate.getTransactionManager());
+
+        // Update removing file1 commits DB changes cleanly despite deleteIfExists throwing post-commit
+        var updated = serviceWithFailingDelete.updateMcq(
+                mcq1Id,
+                new UpdateMcqRequest(
+                        topicId,
+                        "No image now",
+                        null,
+                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                        McqDifficulty.EASY,
+                        McqSelectionMode.SINGLE,
+                        McqStatus.DRAFT,
+                        Map.of(),
+                        0L),
+                List.of(),
+                null);
+        assertThat(updated.promptMarkdown()).isEqualTo("No image now");
+        assertThat(storedFileRepository.findById(file1Id)).isEmpty();
+
+        // Delete removing file2 commits DB delete cleanly despite deleteIfExists throwing post-commit
+        serviceWithFailingDelete.deleteMcq(mcq2Id);
+        assertThat(mcqRepository.findById(mcq2Id)).isEmpty();
+        assertThat(storedFileRepository.findById(file2Id)).isEmpty();
     }
 
     private UUID createSimpleMcq(

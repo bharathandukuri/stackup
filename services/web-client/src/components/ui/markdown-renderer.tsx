@@ -3,6 +3,7 @@ import Markdown, { defaultUrlTransform, type Components } from "react-markdown"
 import rehypeKatex from "rehype-katex"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
+import rehypeSlug from "rehype-slug"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 import { cn } from "cn"
@@ -16,6 +17,15 @@ import {
   CodeBlockLine,
   CodeBlockTitle,
 } from "@/components/ui/code-block"
+import { CalloutBlock } from "@/components/ui/markdown-callout"
+import { ImageRenderer } from "@/components/ui/markdown-image"
+import { rehypeAlerts, type AlertType } from "@/lib/markdown-plugins"
+
+const LazyMermaidRenderer = React.lazy(() =>
+  import("@/components/ui/mermaid-renderer").then((m) => ({
+    default: m.MermaidRenderer,
+  })),
+)
 
 type ShikiModule = typeof import("shiki/bundle/web")
 type ThemedTokenLine = Awaited<ReturnType<ShikiModule["codeToTokens"]>>["tokens"]
@@ -154,11 +164,48 @@ const markdownComponents: Components = {
     ) {
       const className = codeElement.props.className ?? ""
       const langMatch = /language-([^\s]+)/.exec(className)
+      const language = langMatch?.[1]
       const rawCode = extractCodeText(codeElement.props.children)
-      return <MarkdownCodeBlock code={rawCode} language={langMatch?.[1]} />
+
+      if (language?.toLowerCase() === "mermaid") {
+        return (
+          <React.Suspense
+            fallback={
+              <div
+                data-slot="mermaid-renderer"
+                className="py-6 text-xs text-muted-foreground"
+              >
+                Loading diagram...
+              </div>
+            }
+          >
+            <LazyMermaidRenderer code={rawCode} />
+          </React.Suspense>
+        )
+      }
+
+      return <MarkdownCodeBlock code={rawCode} language={language} />
     }
 
     return <pre>{children}</pre>
+  },
+  div({ children, ...props }) {
+    const calloutType = (
+      props as Record<string, unknown>
+    )["data-callout-type"] as AlertType | undefined
+    if (calloutType) {
+      const rest = { ...(props as Record<string, unknown>) }
+      delete rest["data-callout-type"]
+      return (
+        <CalloutBlock
+          type={calloutType}
+          {...(rest as React.HTMLAttributes<HTMLDivElement>)}
+        >
+          {children}
+        </CalloutBlock>
+      )
+    }
+    return <div {...props}>{children}</div>
   },
   table({ children, ...props }) {
     return (
@@ -187,8 +234,8 @@ const markdownComponents: Components = {
     }
     return <input type={type} {...props} />
   },
-  img({ src, ...props }) {
-    return <img src={src && src.length > 0 ? src : undefined} {...props} />
+  img(props) {
+    return <ImageRenderer {...props} />
   },
 }
 
@@ -233,16 +280,19 @@ const PREVIEW_SANITIZE_SCHEMA: Parameters<typeof rehypeSanitize>[0] = {
 }
 
 const REMARK_PLUGINS = [remarkGfm, remarkMath]
-const REHYPE_PLUGINS: React.ComponentProps<typeof Markdown>["rehypePlugins"] = [
-  rehypeRaw,
-  [rehypeSanitize, SANITIZE_SCHEMA],
-  [rehypeKatex, { strict: false, throwOnError: false }],
-]
-const PREVIEW_REHYPE_PLUGINS: React.ComponentProps<typeof Markdown>["rehypePlugins"] = [
-  rehypeRaw,
-  [rehypeSanitize, PREVIEW_SANITIZE_SCHEMA],
-  [rehypeKatex, { strict: false, throwOnError: false }],
-]
+
+function createRehypePlugins(
+  schema: typeof SANITIZE_SCHEMA,
+  headingPrefix: string,
+): React.ComponentProps<typeof Markdown>["rehypePlugins"] {
+  return [
+    rehypeRaw,
+    [rehypeSanitize, schema],
+    [rehypeSlug, { prefix: headingPrefix }],
+    rehypeAlerts,
+    [rehypeKatex, { strict: false, throwOnError: false }],
+  ]
+}
 
 export interface MarkdownRendererProps {
   content: string
@@ -257,8 +307,9 @@ export interface MarkdownRendererProps {
 }
 
 /**
- * Renders GFM Markdown, LaTeX math (KaTeX), and syntax-highlighted code blocks
- * (Shiki + `CodeBlock`) inside shadcn's `.typeset` typography system.
+ * Renders GFM Markdown, LaTeX math (KaTeX), Mermaid diagrams, callouts,
+ * zoomable images, and syntax-highlighted code blocks (Shiki + `CodeBlock`)
+ * inside shadcn's `.typeset` typography system.
  */
 export function MarkdownRenderer({
   content,
@@ -267,26 +318,68 @@ export function MarkdownRenderer({
   className,
   resolveUploadUrl,
 }: MarkdownRendererProps) {
+  const reactId = React.useId()
+  const headingPrefix = React.useMemo(
+    () => `md-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}-`,
+    [reactId],
+  )
+  const containerRef = React.useRef<HTMLDivElement>(null)
+
+  const rehypePlugins = React.useMemo(
+    () =>
+      createRehypePlugins(
+        resolveUploadUrl ? PREVIEW_SANITIZE_SCHEMA : SANITIZE_SCHEMA,
+        headingPrefix,
+      ),
+    [resolveUploadUrl, headingPrefix],
+  )
+
+  const urlTransform = React.useMemo<
+    React.ComponentProps<typeof Markdown>["urlTransform"] | undefined
+  >(
+    () =>
+      resolveUploadUrl
+        ? (url, key, node) => {
+            if (key === "src" && node.tagName === "img") {
+              const trimmed = url.trim()
+              if (trimmed.startsWith("upload://")) {
+                const uploadKey = trimmed.slice("upload://".length).trim()
+                return (uploadKey ? resolveUploadUrl(uploadKey) : null) ?? ""
+              }
+            }
+            return defaultUrlTransform(url)
+          }
+        : undefined,
+    [resolveUploadUrl],
+  )
+
+  const handleClick = React.useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const anchor = (event.target as HTMLElement | null)?.closest("a")
+      const href = anchor?.getAttribute("href")
+      if (!href || !href.startsWith("#") || href.length <= 1) return
+
+      const slug = decodeURIComponent(href.slice(1))
+      const scoped = containerRef.current?.querySelector(
+        `#${CSS.escape(headingPrefix + slug)}`,
+      )
+      const target = scoped ?? document.getElementById(slug)
+      if (!target) return
+
+      event.preventDefault()
+      target.scrollIntoView({ behavior: "smooth", block: "start" })
+    },
+    [headingPrefix],
+  )
+
   if (!content.trim()) {
     return emptyFallback ? <>{emptyFallback}</> : null
   }
 
-  const urlTransform: React.ComponentProps<typeof Markdown>["urlTransform"] =
-    resolveUploadUrl
-      ? (url, key, node) => {
-          if (key === "src" && node.tagName === "img") {
-            const trimmed = url.trim()
-            if (trimmed.startsWith("upload://")) {
-              const uploadKey = trimmed.slice("upload://".length).trim()
-              return (uploadKey ? resolveUploadUrl(uploadKey) : null) ?? ""
-            }
-          }
-          return defaultUrlTransform(url)
-        }
-      : undefined
-
   return (
     <div
+      ref={containerRef}
+      onClick={handleClick}
       data-slot="markdown-renderer"
       className={cn(
         "typeset min-w-0",
@@ -296,7 +389,7 @@ export function MarkdownRenderer({
     >
       <Markdown
         remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={resolveUploadUrl ? PREVIEW_REHYPE_PLUGINS : REHYPE_PLUGINS}
+        rehypePlugins={rehypePlugins}
         urlTransform={urlTransform}
         components={markdownComponents}
       >

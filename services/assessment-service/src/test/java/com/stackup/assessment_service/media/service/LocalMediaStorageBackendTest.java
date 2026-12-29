@@ -9,7 +9,9 @@ import org.springframework.util.unit.DataSize;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,6 +88,23 @@ class LocalMediaStorageBackendTest {
         try (var siblings = Files.list(parent)) {
             assertThat(siblings.count()).isZero();
         }
+    }
+
+    @Test
+    void listFilesModifiedBeforeReturnsOnlyStaleRelativePaths() throws IOException {
+        LocalMediaStorageBackend backend = new LocalMediaStorageBackend(properties());
+        Instant now = Instant.now();
+
+        String staleKey = "11/22/stale.png";
+        String freshKey = "11/22/fresh.png";
+        backend.writeAtomically(staleKey, new byte[]{1, 2});
+        backend.writeAtomically(freshKey, new byte[]{3, 4});
+
+        Files.setLastModifiedTime(tempDir.resolve(staleKey), FileTime.from(now.minus(Duration.ofHours(2))));
+        Files.setLastModifiedTime(tempDir.resolve(freshKey), FileTime.from(now.minus(Duration.ofMinutes(5))));
+
+        List<String> stale = backend.listFilesModifiedBefore(now.minus(Duration.ofHours(1)));
+        assertThat(stale).containsExactly(staleKey);
     }
 
     @Test

@@ -32,13 +32,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  Field,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
-import { type MarkdownImageStageSource } from "@/components/ui/markdown-editor"
-import { PhotoEditorDialog } from "@/components/ui/photo-editor-dialog"
+import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import {
   Select,
   SelectContent,
@@ -56,9 +50,9 @@ import {
   useUpdateMcqMutation,
 } from "@/features/mcqs/hooks/use-mcqs-queries"
 import {
-  useStagedMcqMedia,
-  validateMcqImageFile,
-} from "@/features/mcqs/hooks/use-staged-mcq-media"
+  useStagedMarkdownMedia as useStagedMcqMedia,
+  validateStagedImageFile as validateMcqImageFile,
+} from "@/hooks/use-staged-markdown-media"
 import {
   mcqFormSchema,
   type McqFormValues,
@@ -99,6 +93,60 @@ const STATUS_LABELS: Record<McqStatus, string> = {
 
 function formatMegabytes(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(2)
+}
+
+const MISSING_MEDIA_ID_RE =
+  /(?:Referenced media file does not exist|Missing uploaded image file for key|Missing mediaManifest entry for upload key):\s*([a-zA-Z0-9-]+)/i
+
+function findImageLabelForId(markdown: string, missingId: string): string | null {
+  const escaped = missingId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const mdMatch = new RegExp(`!\\[([^\\]]*)\\]\\([^)]*${escaped}[^)]*\\)`).exec(
+    markdown,
+  )
+  if (mdMatch) {
+    return mdMatch[1].trim() || null
+  }
+  const htmlMatch = new RegExp(
+    `<img\\b[^>]*src=["'][^"']*${escaped}[^"']*["'][^>]*>`,
+    "i",
+  ).exec(markdown)
+  if (htmlMatch) {
+    const altMatch = /alt=["']([^"']*)["']/i.exec(htmlMatch[0])
+    return altMatch?.[1]?.trim() || null
+  }
+  return null
+}
+
+function formatMissingImageError(
+  message: string,
+  values: McqFormValues,
+): string | null {
+  const match = MISSING_MEDIA_ID_RE.exec(message)
+  if (!match) {
+    return null
+  }
+  const missingId = match[1]
+  const fieldsToScan: Array<{ label: string; content: string }> = [
+    { label: "Prompt", content: values.promptMarkdown },
+    ...(values.explanationMarkdown
+      ? [{ label: "Explanation", content: values.explanationMarkdown }]
+      : []),
+    ...values.options.map((opt, idx) => ({
+      label: `Option ${OPTION_LETTERS[idx] ?? idx + 1}`,
+      content: opt.labelMarkdown,
+    })),
+  ]
+
+  for (const entry of fieldsToScan) {
+    if (!entry.content.includes(missingId)) {
+      continue
+    }
+    const alt = findImageLabelForId(entry.content, missingId)
+    const imageDesc = alt ? `"${alt}" (${missingId})` : `(${missingId})`
+    return `Image ${imageDesc} in ${entry.label} is no longer available on the server. Remove the broken reference or add that image again before saving.`
+  }
+
+  return `Image (${missingId}) is no longer available on the server. Remove the broken reference or add that image again before saving.`
 }
 
 function buildInitialValues(
@@ -172,15 +220,6 @@ export function McqForm({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isConflictError, setIsConflictError] = useState(false)
   const [uploadAlert, setUploadAlert] = useState<string | null>(null)
-
-  const [editorTarget, setEditorTarget] = useState<{
-    file: File
-    sessionKey: number
-  } | null>(null)
-  const editorSessionCounterRef = useRef(0)
-  const pendingEditorResolverRef = useRef<((snippets: string[]) => void) | null>(
-    null,
-  )
 
   const bypassBlockerRef = useRef(false)
 
@@ -292,11 +331,16 @@ export function McqForm({
           notify.error("Slow down", { description: message })
           return
         }
+        const missingImageMessage =
+          parsed.status === 400
+            ? formatMissingImageError(parsed.message, value)
+            : null
+        const displayMessage = missingImageMessage ?? parsed.message
         setIsConflictError(
           parsed.code === API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT,
         )
-        setSubmitError(parsed.message)
-        notify.error("Unable to save MCQ", { description: parsed.message })
+        setSubmitError(displayMessage)
+        notify.error("Unable to save MCQ", { description: displayMessage })
       }
     },
   })
@@ -331,44 +375,16 @@ export function McqForm({
   })
 
   const handleStageImages = useCallback(
-    async (
-      files: File[],
-      { source }: { source: MarkdownImageStageSource },
-    ): Promise<string[]> => {
+    async (files: File[]): Promise<string[]> => {
       if (isLocked) {
         return []
       }
       setUploadAlert(null)
 
-      if (source === "picker" && files.length === 1) {
-        const selected = files[0]
-        try {
-          // Validate type & per-file 5 MB cap up front without staging prematurely.
-          validateMcqImageFile(selected)
-        } catch (err) {
-          const message =
-            err instanceof Error ? err.message : "Could not stage image."
-          setUploadAlert(message)
-          notify.error("Invalid image", { description: message })
-          return []
-        }
-
-        return new Promise<string[]>((resolve) => {
-          if (pendingEditorResolverRef.current) {
-            pendingEditorResolverRef.current([])
-          }
-          pendingEditorResolverRef.current = resolve
-          editorSessionCounterRef.current += 1
-          setEditorTarget({
-            file: selected,
-            sessionKey: editorSessionCounterRef.current,
-          })
-        })
-      }
-
       const snippets: string[] = []
       for (const file of files) {
         try {
+          validateMcqImageFile(file)
           const staged = media.stageFile(file)
           snippets.push(media.formatMarkdownSnippet(staged))
         } catch (err) {
@@ -382,31 +398,6 @@ export function McqForm({
     },
     [isLocked, media],
   )
-
-  const handlePhotoEditorSave = (editedFile: File) => {
-    try {
-      const staged = media.stageFile(editedFile)
-      const snippet = media.formatMarkdownSnippet(staged)
-      pendingEditorResolverRef.current?.([snippet])
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Could not stage edited image."
-      setUploadAlert(message)
-      notify.error("Image staging failed", { description: message })
-      pendingEditorResolverRef.current?.([])
-    } finally {
-      pendingEditorResolverRef.current = null
-      setEditorTarget(null)
-    }
-  }
-
-  const handlePhotoEditorOpenChange = (open: boolean) => {
-    if (!open) {
-      pendingEditorResolverRef.current?.([])
-      pendingEditorResolverRef.current = null
-      setEditorTarget(null)
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -713,6 +704,8 @@ export function McqForm({
                   label="Prompt Markdown"
                   required
                   disabled={isLocked}
+                  enablePhotoEditor
+                  toolbar="all"
                   defaultMode="split"
                   previewVariant="default"
                   editorHeightClassName="h-[320px]"
@@ -864,6 +857,8 @@ export function McqForm({
                                       label={`Option ${letter} Markdown`}
                                       required
                                       disabled={isLocked}
+                                      enablePhotoEditor
+                                      toolbar="minimal"
                                       defaultMode="write"
                                       previewVariant="compact"
                                       editorHeightClassName="h-[150px]"
@@ -900,6 +895,8 @@ export function McqForm({
                 <field.MarkdownEditor
                   label="Explanation Markdown"
                   disabled={isLocked}
+                  enablePhotoEditor
+                  toolbar="simple"
                   defaultMode="write"
                   previewVariant="default"
                   editorHeightClassName="h-[220px]"
@@ -934,16 +931,6 @@ export function McqForm({
           </form.AppForm>
         </div>
       </form>
-
-      <PhotoEditorDialog
-        open={editorTarget !== null}
-        file={editorTarget?.file ?? null}
-        sessionKey={editorTarget?.sessionKey ?? 0}
-        title="Edit image before inserting"
-        description="Adjust or annotate your image. It will stay local in browser memory until you save this MCQ."
-        onOpenChange={handlePhotoEditorOpenChange}
-        onSave={handlePhotoEditorSave}
-      />
 
       <AlertDialog
         open={blocker.status === "blocked"}

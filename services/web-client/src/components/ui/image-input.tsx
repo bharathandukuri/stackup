@@ -6,7 +6,12 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/ui/input-group"
-import { PhotoEditorDialog } from "@/components/ui/photo-editor-dialog"
+
+const LazyPhotoEditorDialog = React.lazy(() =>
+  import("@/components/ui/photo-editor-dialog").then((m) => ({
+    default: m.PhotoEditorDialog,
+  })),
+)
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) {
@@ -288,23 +293,27 @@ function ImageInput({
         </p>
       )}
 
-      <PhotoEditorDialog
-        open={editorOpen}
-        file={draftFile}
-        sessionKey={editorSessionKey}
-        title={editorTitle}
-        description={editorDescription}
-        onOpenChange={(nextOpen) => {
-          setEditorOpen(nextOpen)
-          if (!nextOpen) {
-            setDraftFile(null)
-          }
-        }}
-        onSave={(editedFile) => {
-          setLocalError(null)
-          commitFile(editedFile)
-        }}
-      />
+      {editorOpen && draftFile !== null && (
+        <React.Suspense fallback={null}>
+          <LazyPhotoEditorDialog
+            open
+            file={draftFile}
+            sessionKey={editorSessionKey}
+            title={editorTitle}
+            description={editorDescription}
+            onOpenChange={(nextOpen) => {
+              setEditorOpen(nextOpen)
+              if (!nextOpen) {
+                setDraftFile(null)
+              }
+            }}
+            onSave={(editedFile) => {
+              setLocalError(null)
+              commitFile(editedFile)
+            }}
+          />
+        </React.Suspense>
+      )}
     </div>
   )
 }

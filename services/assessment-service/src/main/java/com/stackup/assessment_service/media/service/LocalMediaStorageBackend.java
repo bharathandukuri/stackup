@@ -11,7 +11,11 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 @Component
 public class LocalMediaStorageBackend implements MediaStorageBackend {
@@ -69,6 +73,29 @@ public class LocalMediaStorageBackend implements MediaStorageBackend {
         } catch (IOException ex) {
             throw new MediaStorageException("Failed to delete media file: " + storageKey, ex);
         }
+    }
+
+    @Override
+    public List<String> listFilesModifiedBefore(Instant cutoff) {
+        if (!Files.exists(rootDir)) {
+            return List.of();
+        }
+        List<String> matches = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(rootDir)) {
+            walk.filter(Files::isRegularFile).forEach(file -> {
+                try {
+                    if (Files.getLastModifiedTime(file).toInstant().isBefore(cutoff)) {
+                        String relative = rootDir.relativize(file).toString().replace('\\', '/');
+                        matches.add(relative);
+                    }
+                } catch (IOException ex) {
+                    throw new MediaStorageException("Failed to inspect media file timestamp: " + file, ex);
+                }
+            });
+        } catch (IOException ex) {
+            throw new MediaStorageException("Failed to scan media directory: " + rootDir, ex);
+        }
+        return matches;
     }
 
     protected void writeTempFile(Path tempFile, byte[] bytes) throws IOException {

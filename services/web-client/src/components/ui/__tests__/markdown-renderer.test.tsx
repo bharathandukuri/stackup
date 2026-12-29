@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { cleanup, render } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ThemeProvider } from "@/components/theme-provider"
 import { MarkdownEditor } from "@/components/ui/markdown-editor"
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer"
@@ -178,5 +178,64 @@ describe("MarkdownRenderer HTML sanitization, math, and code highlighting", () =
 
     const link = previewContainer.querySelector("a")
     expect(link?.getAttribute("href")).toBeNull()
+  })
+
+  it("renders GitHub-style alert callouts cleanly while sanitizing HTML inside", () => {
+    const content = [
+      "> [!NOTE]",
+      "> Watch out for <script>alert(1)</script> edge cases.",
+      "",
+      "> [!WARNING] Check boundary conditions.",
+    ].join("\n")
+
+    const { container } = renderWithTheme(<MarkdownRenderer content={content} />)
+
+    expect(container.querySelector("script")).toBeNull()
+    const callouts = container.querySelectorAll('[data-slot="markdown-callout"]')
+    expect(callouts).toHaveLength(2)
+    expect(callouts[0]?.getAttribute("data-callout")).toBe("note")
+    expect(callouts[0]?.textContent).toContain("Watch out for")
+    expect(callouts[0]?.textContent).not.toContain("[!NOTE]")
+    expect(callouts[1]?.getAttribute("data-callout")).toBe("warning")
+    expect(callouts[1]?.textContent).toContain("Check boundary conditions.")
+  })
+
+  it("assigns non-colliding heading IDs across multiple MarkdownRenderer instances", () => {
+    const { container } = renderWithTheme(
+      <div>
+        <MarkdownRenderer content={"# Problem Overview\n\nFirst"} />
+        <MarkdownRenderer content={"# Problem Overview\n\nSecond"} />
+      </div>,
+    )
+
+    const headings = Array.from(container.querySelectorAll("h1"))
+    expect(headings).toHaveLength(2)
+    const id0 = headings[0]?.getAttribute("id")
+    const id1 = headings[1]?.getAttribute("id")
+    expect(id0).toBeTruthy()
+    expect(id1).toBeTruthy()
+    expect(id0).not.toBe(id1)
+    expect(id0).toMatch(/problem-overview$/)
+    expect(id1).toMatch(/problem-overview$/)
+  })
+
+  it("parses alt|widthPx hints and opens a lightbox dialog on image click", async () => {
+    const { container } = renderWithTheme(
+      <MarkdownRenderer content="![Architecture|320](https://example.com/arch.png)" />,
+    )
+
+    const img = container.querySelector("img")
+    expect(img).toBeTruthy()
+    expect(img?.getAttribute("alt")).toBe("Architecture")
+    expect(img?.style.width).toBe("320px")
+
+    const zoomBtn = screen.getByRole("button", { name: /Zoom image: Architecture/i })
+    fireEvent.click(zoomBtn)
+
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Architecture")
+    expect(dialog.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/arch.png",
+    )
   })
 })

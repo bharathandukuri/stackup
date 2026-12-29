@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view"
 import { AxiosError, AxiosHeaders } from "axios"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -84,10 +85,42 @@ function makeImageFile(name: string, sizeBytes = 512, type = "image/png"): File 
   return file
 }
 
-function pasteImage(textarea: HTMLTextAreaElement, file: File) {
-  fireEvent.paste(textarea, {
+function pasteImage(target: HTMLElement, file: File) {
+  fireEvent.paste(target, {
     clipboardData: {
       files: [file],
+    },
+  })
+}
+
+function getEditorValue(textbox: HTMLElement): string {
+  const view = EditorView.findFromDOM(textbox)
+  return view ? view.state.doc.toString() : (textbox.textContent ?? "")
+}
+
+function setEditorValue(textbox: HTMLElement, nextValue: string) {
+  const view = EditorView.findFromDOM(textbox)
+  if (!view) {
+    throw new Error("CodeMirror EditorView not found for textbox")
+  }
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: nextValue },
+  })
+}
+
+function makeMissingImageError(missingId: string): AxiosError {
+  return new AxiosError("Bad Request", "ERR_BAD_REQUEST", undefined, undefined, {
+    status: 400,
+    statusText: "Bad Request",
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+    data: {
+      status: 400,
+      error: "Bad Request",
+      code: API_ERROR_CODES.BAD_REQUEST,
+      message: `Referenced media file does not exist: ${missingId}`,
+      path: "/mcqs/mcq-1",
+      timestamp: "2026-12-29T00:00:00Z",
     },
   })
 }
@@ -116,6 +149,12 @@ function renderWithTheme(ui: React.ReactElement) {
 let blobCounter = 0
 
 beforeAll(() => {
+  if (
+    typeof Range !== "undefined" &&
+    typeof Range.prototype.getClientRects !== "function"
+  ) {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+  }
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: vi.fn().mockImplementation((query: string) => ({
@@ -188,21 +227,23 @@ describe("McqForm deferred media & navigation safety", () => {
       />,
     )
 
-    const promptTextarea = screen.getByLabelText(
-      /Prompt Markdown/i,
-    ) as HTMLTextAreaElement
-    const optionATextarea = screen.getByLabelText(
-      /Option A Markdown/i,
-    ) as HTMLTextAreaElement
-    const optionBTextarea = screen.getByLabelText(
-      /Option B Markdown/i,
-    ) as HTMLTextAreaElement
+    const promptTextbox = await screen.findByRole(
+      "textbox",
+      { name: /Prompt Markdown/i },
+      { timeout: 5000 },
+    )
+    const optionATextbox = await screen.findByRole("textbox", {
+      name: /Option A Markdown/i,
+    })
+    const optionBTextbox = await screen.findByRole("textbox", {
+      name: /Option B Markdown/i,
+    })
 
     // Paste an image into prompt without triggering any upload
-    pasteImage(promptTextarea, makeImageFile("graph.png", 2048))
+    pasteImage(promptTextbox, makeImageFile("graph.png", 2048))
 
     await waitFor(() => {
-      expect(promptTextarea.value).toMatch(/!\[graph\]\(upload:\/\/[^)]+\)/)
+      expect(getEditorValue(promptTextbox)).toMatch(/!\[graph\]\(upload:\/\/[^)]+\)/)
     })
     expect(mockCreateMcq).not.toHaveBeenCalled()
 
@@ -215,8 +256,8 @@ describe("McqForm deferred media & navigation safety", () => {
     // Remove remaining empty options C and D down to 2 options and populate A & B
     fireEvent.click(screen.getByRole("button", { name: /^Remove Option D$/i }))
     fireEvent.click(screen.getByRole("button", { name: /^Remove Option C$/i }))
-    fireEvent.change(optionATextarea, { target: { value: "Alpha" } })
-    fireEvent.change(optionBTextarea, { target: { value: "Beta" } })
+    setEditorValue(optionATextbox, "Alpha")
+    setEditorValue(optionBTextbox, "Beta")
     fireEvent.click(
       screen.getByRole("button", { name: /^Mark Option A as correct$/i }),
     )
@@ -232,8 +273,8 @@ describe("McqForm deferred media & navigation safety", () => {
     })
 
     // All inputs, staged image markdown, and unsaved-changes blocker remain intact
-    expect(promptTextarea.value).toMatch(/upload:\/\//)
-    expect(optionATextarea.value).toBe("Alpha")
+    expect(getEditorValue(promptTextbox)).toMatch(/upload:\/\//)
+    expect(getEditorValue(optionATextbox)).toBe("Alpha")
     expect(screen.getByText(/1 staged image/i)).toBeTruthy()
     expect(capturedBlockerOpts?.shouldBlockFn()).toBe(true)
     expect(onSuccess).not.toHaveBeenCalled()
@@ -273,42 +314,40 @@ describe("McqForm deferred media & navigation safety", () => {
       <McqForm mode="create" initialTopicId={TOPIC_ID} roots={SAMPLE_ROOTS} />,
     )
 
-    const promptTextarea = screen.getByLabelText(
-      /Prompt Markdown/i,
-    ) as HTMLTextAreaElement
-    const optionATextarea = screen.getByLabelText(
-      /Option A Markdown/i,
-    ) as HTMLTextAreaElement
-    const optionBTextarea = screen.getByLabelText(
-      /Option B Markdown/i,
-    ) as HTMLTextAreaElement
-    const explanationTextarea = screen.getByLabelText(
-      /Explanation Markdown/i,
-    ) as HTMLTextAreaElement
+    const promptTextbox = await screen.findByRole(
+      "textbox",
+      { name: /Prompt Markdown/i },
+      { timeout: 5000 },
+    )
+    const optionATextbox = await screen.findByRole("textbox", {
+      name: /Option A Markdown/i,
+    })
+    const optionBTextbox = await screen.findByRole("textbox", {
+      name: /Option B Markdown/i,
+    })
+    const explanationTextbox = await screen.findByRole("textbox", {
+      name: /Explanation Markdown/i,
+    })
 
     // Stage image 1 in prompt, then reuse its exact upload:// URL in explanation
     const sharedFile = makeImageFile("shared-diagram.png", 1024)
-    pasteImage(promptTextarea, sharedFile)
+    pasteImage(promptTextbox, sharedFile)
     await waitFor(() => {
-      expect(promptTextarea.value).toMatch(/upload:\/\/\S+/)
+      expect(getEditorValue(promptTextbox)).toMatch(/upload:\/\/\S+/)
     })
-    const sharedMarkdown = promptTextarea.value
-    fireEvent.change(explanationTextarea, {
-      target: { value: `As seen again:\n${sharedMarkdown}` },
-    })
+    const sharedMarkdown = getEditorValue(promptTextbox)
+    setEditorValue(explanationTextbox, `As seen again:\n${sharedMarkdown}`)
 
     // Stage image 2 in Option B, then delete its markdown before saving
-    pasteImage(optionBTextarea, makeImageFile("unused.png", 1024))
+    pasteImage(optionBTextbox, makeImageFile("unused.png", 1024))
     await waitFor(() => {
-      expect(optionBTextarea.value).toMatch(/upload:\/\/\S+/)
+      expect(getEditorValue(optionBTextbox)).toMatch(/upload:\/\/\S+/)
     })
-    fireEvent.change(optionBTextarea, {
-      target: { value: "Plain text Option B" },
-    })
+    setEditorValue(optionBTextbox, "Plain text Option B")
 
     fireEvent.click(screen.getByRole("button", { name: /^Remove Option D$/i }))
     fireEvent.click(screen.getByRole("button", { name: /^Remove Option C$/i }))
-    fireEvent.change(optionATextarea, { target: { value: "Option A text" } })
+    setEditorValue(optionATextbox, "Option A text")
     fireEvent.click(
       screen.getByRole("button", { name: /^Mark Option A as correct$/i }),
     )
@@ -371,18 +410,19 @@ describe("McqForm deferred media & navigation safety", () => {
       />,
     )
 
-    const promptTextarea = screen.getByLabelText(
-      /Prompt Markdown/i,
-    ) as HTMLTextAreaElement
-    expect(promptTextarea.value).toContain(
+    const promptTextbox = await screen.findByRole(
+      "textbox",
+      { name: /Prompt Markdown/i },
+      { timeout: 5000 },
+    )
+    expect(getEditorValue(promptTextbox)).toContain(
       "/api/media/123e4567-e89b-12d3-a456-426614174000",
     )
 
-    fireEvent.change(promptTextarea, {
-      target: {
-        value: `${promptTextarea.value}\n\nUpdated note`,
-      },
-    })
+    setEditorValue(
+      promptTextbox,
+      `${getEditorValue(promptTextbox)}\n\nUpdated note`,
+    )
 
     fireEvent.click(screen.getByRole("button", { name: /^Save changes$/i }))
 
@@ -411,21 +451,23 @@ describe("McqForm deferred media & navigation safety", () => {
       <McqForm mode="create" initialTopicId={TOPIC_ID} roots={SAMPLE_ROOTS} />,
     )
 
-    const promptTextarea = screen.getByLabelText(
-      /Prompt Markdown/i,
-    ) as HTMLTextAreaElement
-    const optionATextarea = screen.getByLabelText(
-      /Option A Markdown/i,
-    ) as HTMLTextAreaElement
-    const optionBTextarea = screen.getByLabelText(
-      /Option B Markdown/i,
-    ) as HTMLTextAreaElement
+    const promptTextbox = await screen.findByRole(
+      "textbox",
+      { name: /Prompt Markdown/i },
+      { timeout: 5000 },
+    )
+    const optionATextbox = await screen.findByRole("textbox", {
+      name: /Option A Markdown/i,
+    })
+    const optionBTextbox = await screen.findByRole("textbox", {
+      name: /Option B Markdown/i,
+    })
 
     // Five 4.9 MB files = 24.5 MB (> 24 MB limit, while each <= 5 MB)
     const oversizedSet = Array.from({ length: 5 }, (_, idx) =>
       makeImageFile(`big-${idx}.png`, Math.floor(4.9 * 1024 * 1024)),
     )
-    fireEvent.paste(promptTextarea, {
+    fireEvent.paste(promptTextbox, {
       clipboardData: { files: oversizedSet },
     })
 
@@ -435,8 +477,8 @@ describe("McqForm deferred media & navigation safety", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Remove Option D$/i }))
     fireEvent.click(screen.getByRole("button", { name: /^Remove Option C$/i }))
-    fireEvent.change(optionATextarea, { target: { value: "Choice A" } })
-    fireEvent.change(optionBTextarea, { target: { value: "Choice B" } })
+    setEditorValue(optionATextbox, "Choice A")
+    setEditorValue(optionBTextbox, "Choice B")
     fireEvent.click(
       screen.getByRole("button", { name: /^Mark Option A as correct$/i }),
     )
@@ -449,7 +491,58 @@ describe("McqForm deferred media & navigation safety", () => {
       ).toBeTruthy()
     })
     expect(mockCreateMcq).not.toHaveBeenCalled()
-    expect(promptTextarea.value).toContain("upload://")
-    expect(optionATextarea.value).toBe("Choice A")
+    expect(getEditorValue(promptTextbox)).toContain("upload://")
+    expect(getEditorValue(optionATextbox)).toBe("Choice A")
+  })
+
+  it("identifies which image needs to be re-added when save returns 400 for a missing image and keeps the draft", async () => {
+    const missingId = "99999999-9999-4999-8999-999999999999"
+    const existingMcq: McqDetail = {
+      id: "mcq-missing-img",
+      topicId: TOPIC_ID,
+      topicName: "Aptitude",
+      parentTopicId: null,
+      promptMarkdown: `Analyze ![Circuit Diagram](/api/media/${missingId})`,
+      explanationMarkdown: null,
+      difficulty: "MEDIUM",
+      selectionMode: "SINGLE",
+      status: "DRAFT",
+      options: [
+        { id: "o1", optionOrder: 0, labelMarkdown: "True", correct: true },
+        { id: "o2", optionOrder: 1, labelMarkdown: "False", correct: false },
+      ],
+      lockVersion: 2,
+      usedInPublishedAssessment: false,
+      createdBy: null,
+      createdAt: "2026-12-29T00:00:00Z",
+      updatedAt: "2026-12-29T00:00:00Z",
+    }
+
+    mockUpdateMcq.mockRejectedValueOnce(makeMissingImageError(missingId))
+
+    renderWithTheme(
+      <McqForm mode="edit" initialMcq={existingMcq} roots={SAMPLE_ROOTS} />,
+    )
+
+    const promptTextbox = await screen.findByRole(
+      "textbox",
+      { name: /Prompt Markdown/i },
+      { timeout: 5000 },
+    )
+    setEditorValue(
+      promptTextbox,
+      `${getEditorValue(promptTextbox)}\n\nEdited draft line`,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /^Save changes$/i }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          new RegExp(`"Circuit Diagram".*${missingId}.*Prompt`, "i"),
+        ),
+      ).toBeTruthy()
+    })
+    expect(getEditorValue(promptTextbox)).toContain("Edited draft line")
   })
 })

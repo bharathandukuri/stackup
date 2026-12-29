@@ -1,4 +1,7 @@
 import * as React from "react"
+import { isolateHistory, redo, redoDepth, undo, undoDepth } from "@codemirror/commands"
+import { Prec } from "@codemirror/state"
+import { EditorView, keymap } from "@codemirror/view"
 import {
   CheckIcon,
   Columns2Icon,
@@ -11,6 +14,10 @@ import {
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import {
+  CodeEditor,
+  type CodeEditorHandle,
+} from "@/components/ui/code-editor"
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -22,8 +29,14 @@ import {
   SHORTCUT_TRANSFORMS,
   type MarkdownTransform,
 } from "@/components/ui/markdown-toolbar"
+import type { ToolbarConfig } from "@/components/ui/markdown-toolbar-config"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Textarea } from "@/components/ui/textarea"
+
+const LazyPhotoEditorDialog = React.lazy(() =>
+  import("@/components/ui/photo-editor-dialog").then((m) => ({
+    default: m.PhotoEditorDialog,
+  })),
+)
 import {
   Tooltip,
   TooltipContent,
@@ -45,6 +58,68 @@ function countWords(text: string): number {
   return trimmed ? trimmed.split(/\s+/).length : 0
 }
 
+function computeMinimalChange(currentDoc: string, nextDoc: string) {
+  let prefix = 0
+  const minLen = Math.min(currentDoc.length, nextDoc.length)
+  while (prefix < minLen && currentDoc[prefix] === nextDoc[prefix]) {
+    prefix++
+  }
+
+  let currentEnd = currentDoc.length
+  let nextEnd = nextDoc.length
+  while (
+    currentEnd > prefix &&
+    nextEnd > prefix &&
+    currentDoc[currentEnd - 1] === nextDoc[nextEnd - 1]
+  ) {
+    currentEnd--
+    nextEnd--
+  }
+
+  return {
+    from: prefix,
+    to: currentEnd,
+    insert: nextDoc.slice(prefix, nextEnd),
+  }
+}
+
+function runTransformOnView(
+  view: EditorView,
+  transform: MarkdownTransform,
+): boolean {
+  const currentDoc = view.state.doc.toString()
+  const { from, to } = view.state.selection.main
+  const result = transform(currentDoc, from, to)
+  view.dispatch({
+    changes: computeMinimalChange(currentDoc, result.nextValue),
+    selection: {
+      anchor: result.selectionStart,
+      head: result.selectionEnd,
+    },
+    annotations: isolateHistory.of("before"),
+    scrollIntoView: true,
+  })
+  view.focus()
+  return true
+}
+
+const MARKDOWN_SHORTCUTS_EXTENSION = Prec.high(
+  keymap.of([
+    {
+      key: "Mod-b",
+      run: (view) => runTransformOnView(view, SHORTCUT_TRANSFORMS.b),
+    },
+    {
+      key: "Mod-i",
+      run: (view) => runTransformOnView(view, SHORTCUT_TRANSFORMS.i),
+    },
+    {
+      key: "Mod-e",
+      run: (view) => runTransformOnView(view, SHORTCUT_TRANSFORMS.e),
+    },
+  ]),
+)
+
 export interface MarkdownEditorProps {
   id?: string
   name?: string
@@ -56,9 +131,13 @@ export interface MarkdownEditorProps {
   editorHeightClassName?: string
   disabled?: boolean
   required?: boolean
+  enablePhotoEditor?: boolean
+  toolbar?: ToolbarConfig
   className?: string
   "aria-invalid"?: boolean
   "aria-describedby"?: string
+  "aria-labelledby"?: string
+  "aria-label"?: string
   resolveUploadUrl?: (uploadKey: string) => string | null
   onStageImages?: MarkdownStageImagesHandler
   onChange?: (value: string) => void
@@ -66,8 +145,9 @@ export interface MarkdownEditorProps {
 }
 
 /**
- * Clean shadcn Markdown & LaTeX editor with Write / Split / Preview modes,
- * smart formatting popovers, keyboard shortcuts, and fullscreen focus dialog.
+ * Reusable shadcn Markdown & LaTeX editor backed by CodeMirror 6, with
+ * Write / Split / Preview modes, smart formatting popovers, undo/redo,
+ * optional photo editor integration, and fullscreen focus dialog.
  */
 export function MarkdownEditor({
   id,
@@ -80,9 +160,13 @@ export function MarkdownEditor({
   editorHeightClassName = "h-[360px]",
   disabled = false,
   required = false,
+  enablePhotoEditor = false,
+  toolbar = "all",
   className,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-label": ariaLabel,
   resolveUploadUrl,
   onStageImages,
   onChange,
@@ -133,10 +217,14 @@ export function MarkdownEditor({
         paneHeightClassName={editorHeightClassName}
         disabled={disabled}
         required={required}
+        enablePhotoEditor={enablePhotoEditor}
+        toolbar={toolbar}
         copied={copied}
         isFullscreen={false}
         ariaInvalid={ariaInvalid}
         ariaDescribedBy={ariaDescribedBy}
+        ariaLabelledBy={ariaLabelledBy}
+        ariaLabel={ariaLabel}
         resolveUploadUrl={resolveUploadUrl}
         onStageImages={onStageImages}
         className={className}
@@ -160,6 +248,8 @@ export function MarkdownEditor({
               placeholder={placeholder}
               paneHeightClassName="h-full"
               disabled={disabled}
+              enablePhotoEditor={enablePhotoEditor}
+              toolbar={toolbar}
               copied={copied}
               isFullscreen
               resolveUploadUrl={resolveUploadUrl}
@@ -187,10 +277,14 @@ interface MarkdownEditorSurfaceProps {
   paneHeightClassName: string
   disabled: boolean
   required?: boolean
+  enablePhotoEditor: boolean
+  toolbar: ToolbarConfig
   copied: boolean
   isFullscreen: boolean
   ariaInvalid?: boolean
   ariaDescribedBy?: string
+  ariaLabelledBy?: string
+  ariaLabel?: string
   resolveUploadUrl?: (uploadKey: string) => string | null
   onStageImages?: MarkdownStageImagesHandler
   className?: string
@@ -211,10 +305,14 @@ function MarkdownEditorSurface({
   paneHeightClassName,
   disabled,
   required,
+  enablePhotoEditor,
+  toolbar,
   copied,
   isFullscreen,
   ariaInvalid,
   ariaDescribedBy,
+  ariaLabelledBy,
+  ariaLabel,
   resolveUploadUrl,
   onStageImages,
   className,
@@ -224,31 +322,121 @@ function MarkdownEditorSurface({
   onCopy,
   onToggleFullscreen,
 }: MarkdownEditorSurfaceProps) {
-  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null)
+  const editorRef = React.useRef<CodeEditorHandle | null>(null)
   const latestValueRef = React.useRef(value)
+  const [canUndo, setCanUndo] = React.useState(false)
+  const [canRedo, setCanRedo] = React.useState(false)
+  const [photoTarget, setPhotoTarget] = React.useState<{
+    file: File
+    sessionKey: number
+    selectionFrom: number
+    selectionTo: number
+  } | null>(null)
+  const photoSessionCounterRef = React.useRef(0)
+
   React.useEffect(() => {
     latestValueRef.current = value
   }, [value])
 
-  const applyTransform = (transform: MarkdownTransform) => {
-    if (disabled || mode === "preview") {
+  const syncHistoryFlags = React.useCallback((view: EditorView | null) => {
+    if (!view) {
+      setCanUndo(false)
+      setCanRedo(false)
       return
     }
-    const textarea = textareaRef.current
-    const start = textarea?.selectionStart ?? value.length
-    const end = textarea?.selectionEnd ?? value.length
-    const result = transform(value, start, end)
-    onChange(result.nextValue)
+    setCanUndo(undoDepth(view.state) > 0)
+    setCanRedo(redoDepth(view.state) > 0)
+  }, [])
 
-    requestAnimationFrame(() => {
-      const target = textareaRef.current
-      if (!target) {
+  const applyTransform = React.useCallback(
+    (transform: MarkdownTransform) => {
+      if (disabled || mode === "preview") {
         return
       }
-      target.focus()
-      target.setSelectionRange(result.selectionStart, result.selectionEnd)
-    })
-  }
+      const view = editorRef.current?.getView()
+      if (!view) {
+        const result = transform(
+          latestValueRef.current,
+          latestValueRef.current.length,
+          latestValueRef.current.length,
+        )
+        onChange(result.nextValue)
+        return
+      }
+
+      const currentDoc = view.state.doc.toString()
+      const { from, to } = view.state.selection.main
+      const result = transform(currentDoc, from, to)
+
+      view.dispatch({
+        changes: computeMinimalChange(currentDoc, result.nextValue),
+        selection: {
+          anchor: result.selectionStart,
+          head: result.selectionEnd,
+        },
+        scrollIntoView: true,
+      })
+      view.focus()
+    },
+    [disabled, mode, onChange],
+  )
+
+  const editorExtensions = React.useMemo(
+    () => [
+      MARKDOWN_SHORTCUTS_EXTENSION,
+      EditorView.domEventHandlers({
+        paste(event) {
+          const files = Array.from(event.clipboardData?.files ?? [])
+          return files.some((file) => file.type.startsWith("image/"))
+        },
+        drop(event) {
+          const files = Array.from(event.dataTransfer?.files ?? [])
+          return files.some((file) => file.type.startsWith("image/"))
+        },
+      }),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged || update.transactions.length > 0) {
+          syncHistoryFlags(update.view)
+        }
+      }),
+    ],
+    [syncHistoryFlags],
+  )
+
+  const insertSnippetsAtSelection = React.useCallback(
+    (snippets: string[], fallbackFrom?: number, fallbackTo?: number) => {
+      if (snippets.length === 0) return
+      const insertion = snippets.join("\n")
+      const view = editorRef.current?.getView()
+
+      if (view) {
+        const docLen = view.state.doc.length
+        const from =
+          fallbackFrom !== undefined
+            ? Math.min(fallbackFrom, docLen)
+            : view.state.selection.main.from
+        const to =
+          fallbackTo !== undefined
+            ? Math.min(fallbackTo, docLen)
+            : view.state.selection.main.to
+
+        view.dispatch({
+          changes: { from, to, insert: insertion },
+          selection: { anchor: from + insertion.length },
+          annotations: isolateHistory.of("before"),
+          scrollIntoView: true,
+        })
+        view.focus()
+        return
+      }
+
+      const current = latestValueRef.current
+      const start = Math.min(fallbackFrom ?? current.length, current.length)
+      const end = Math.min(fallbackTo ?? current.length, current.length)
+      onChange(`${current.slice(0, start)}${insertion}${current.slice(end)}`)
+    },
+    [onChange],
+  )
 
   const handleImageFiles = async (
     files: File[],
@@ -262,60 +450,75 @@ function MarkdownEditorSurface({
       return
     }
 
-    const textarea = textareaRef.current
-    const rawStart = textarea?.selectionStart ?? latestValueRef.current.length
-    const rawEnd = textarea?.selectionEnd ?? latestValueRef.current.length
+    const view = editorRef.current?.getView()
+    const rawStart = view
+      ? view.state.selection.main.from
+      : latestValueRef.current.length
+    const rawEnd = view
+      ? view.state.selection.main.to
+      : latestValueRef.current.length
 
-    const snippets = await onStageImages(imageFiles, { source })
-    if (!snippets || snippets.length === 0) {
-      return
-    }
-
-    const current = latestValueRef.current
-    const start = Math.min(rawStart, current.length)
-    const end = Math.min(rawEnd, current.length)
-    const insertion = snippets.join("\n")
-    const nextValue = `${current.slice(0, start)}${insertion}${current.slice(end)}`
-    const nextCursor = start + insertion.length
-    onChange(nextValue)
-
-    requestAnimationFrame(() => {
-      const target = textareaRef.current
-      if (!target) {
-        return
-      }
-      target.focus()
-      target.setSelectionRange(nextCursor, nextCursor)
-    })
-  }
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (disabled) {
-      return
-    }
-
-    if (event.key === "Tab") {
-      event.preventDefault()
-      const textarea = event.currentTarget
-      const start = textarea.selectionStart
-      const end = textarea.selectionEnd
-      const nextValue = `${value.slice(0, start)}  ${value.slice(end)}`
-      onChange(nextValue)
-      requestAnimationFrame(() => {
-        textarea.setSelectionRange(start + 2, start + 2)
+    if (enablePhotoEditor && source === "picker" && imageFiles.length === 1) {
+      photoSessionCounterRef.current += 1
+      setPhotoTarget({
+        file: imageFiles[0],
+        sessionKey: photoSessionCounterRef.current,
+        selectionFrom: rawStart,
+        selectionTo: rawEnd,
       })
       return
     }
 
-    if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+    const snippets = await onStageImages(imageFiles, { source })
+    insertSnippetsAtSelection(snippets, rawStart, rawEnd)
+  }
+
+  const handlePhotoEditorOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      // Cancelled: insert nothing and do not stage any file.
+      setPhotoTarget(null)
+    }
+  }
+
+  const handlePhotoEditorSave = async (editedFile: File) => {
+    const target = photoTarget
+    setPhotoTarget(null)
+    if (!target || !onStageImages || disabled || mode === "preview") {
       return
     }
+    const snippets = await onStageImages([editedFile], { source: "picker" })
+    insertSnippetsAtSelection(
+      snippets,
+      target.selectionFrom,
+      target.selectionTo,
+    )
+  }
 
-    const transform = SHORTCUT_TRANSFORMS[event.key.toLowerCase()]
-    if (transform) {
-      event.preventDefault()
-      applyTransform(transform)
+  const handleUndo = () => {
+    const view = editorRef.current?.getView()
+    if (!view || disabled) return
+    undo(view)
+    view.focus()
+  }
+
+  const handleRedo = () => {
+    const view = editorRef.current?.getView()
+    if (!view || disabled) return
+    redo(view)
+    view.focus()
+  }
+
+  const handleClear = () => {
+    const view = editorRef.current?.getView()
+    if (view) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: "" },
+        selection: { anchor: 0 },
+      })
+      view.focus()
+      return
     }
+    onChange("")
   }
 
   const words = countWords(value)
@@ -324,6 +527,7 @@ function MarkdownEditorSurface({
     <div
       data-slot="markdown-editor"
       aria-invalid={ariaInvalid || undefined}
+      data-required={required || undefined}
       className={cn(
         "flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-background/60 transition-[border-color,box-shadow]",
         "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30",
@@ -392,7 +596,7 @@ function MarkdownEditorSurface({
                     variant="ghost"
                     aria-label="Clear markdown"
                     className="size-7 rounded-lg text-muted-foreground hover:text-destructive"
-                    onClick={() => onChange("")}
+                    onClick={handleClear}
                   />
                 }
               >
@@ -427,6 +631,11 @@ function MarkdownEditorSurface({
       {mode !== "preview" && (
         <MarkdownToolbar
           disabled={disabled}
+          toolbar={toolbar}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           onApply={applyTransform}
           onSelectImageFiles={
             onStageImages
@@ -446,58 +655,64 @@ function MarkdownEditorSurface({
         )}
       >
         {mode !== "preview" && (
-          <div className="min-h-0 min-w-0 overflow-hidden">
-            <Textarea
-              ref={textareaRef}
+          <div
+            className="min-h-0 min-w-0 overflow-hidden"
+            onPaste={(event) => {
+              if (!onStageImages || disabled) {
+                return
+              }
+              const files = Array.from(event.clipboardData?.files ?? []).filter(
+                (file) => file.type.startsWith("image/"),
+              )
+              if (files.length === 0) {
+                return
+              }
+              event.preventDefault()
+              void handleImageFiles(files, "paste")
+            }}
+            onDragOver={(event) => {
+              if (!onStageImages || disabled) {
+                return
+              }
+              const hasImage = Array.from(event.dataTransfer?.items ?? []).some(
+                (item) => item.kind === "file" && item.type.startsWith("image/"),
+              )
+              if (hasImage) {
+                event.preventDefault()
+              }
+            }}
+            onDrop={(event) => {
+              if (!onStageImages || disabled) {
+                return
+              }
+              const files = Array.from(event.dataTransfer?.files ?? []).filter(
+                (file) => file.type.startsWith("image/"),
+              )
+              if (files.length === 0) {
+                return
+              }
+              event.preventDefault()
+              void handleImageFiles(files, "drop")
+            }}
+          >
+            <CodeEditor
+              ref={editorRef}
               id={id}
               name={name}
               value={value}
-              required={required}
               disabled={disabled}
               placeholder={placeholder}
+              language="markdown"
+              heightClassName="h-full"
               aria-invalid={ariaInvalid}
               aria-describedby={ariaDescribedBy}
+              aria-labelledby={ariaLabelledBy}
+              aria-label={ariaLabel}
+              extensions={editorExtensions}
+              onViewReady={syncHistoryFlags}
+              onChange={onChange}
               onBlur={onBlur}
-              onChange={(event) => onChange(event.target.value)}
-              onKeyDown={handleKeyDown}
-              onPaste={(event) => {
-                if (!onStageImages || disabled) {
-                  return
-                }
-                const files = Array.from(event.clipboardData?.files ?? []).filter(
-                  (file) => file.type.startsWith("image/"),
-                )
-                if (files.length === 0) {
-                  return
-                }
-                event.preventDefault()
-                void handleImageFiles(files, "paste")
-              }}
-              onDragOver={(event) => {
-                if (!onStageImages || disabled) {
-                  return
-                }
-                const hasImage = Array.from(event.dataTransfer?.items ?? []).some(
-                  (item) => item.kind === "file" && item.type.startsWith("image/"),
-                )
-                if (hasImage) {
-                  event.preventDefault()
-                }
-              }}
-              onDrop={(event) => {
-                if (!onStageImages || disabled) {
-                  return
-                }
-                const files = Array.from(event.dataTransfer?.files ?? []).filter(
-                  (file) => file.type.startsWith("image/"),
-                )
-                if (files.length === 0) {
-                  return
-                }
-                event.preventDefault()
-                void handleImageFiles(files, "drop")
-              }}
-              className="field-sizing-fixed h-full w-full resize-none overflow-y-auto rounded-none border-0 bg-transparent px-4 py-3.5 font-mono text-[13px] leading-relaxed focus-visible:border-transparent focus-visible:ring-0"
+              className="h-full rounded-none border-0 bg-transparent focus-within:ring-0"
             />
           </div>
         )}
@@ -533,6 +748,20 @@ function MarkdownEditorSurface({
           {words} {words === 1 ? "word" : "words"} · {value.length} chars
         </span>
       </div>
+
+      {enablePhotoEditor && photoTarget !== null && (
+        <React.Suspense fallback={null}>
+          <LazyPhotoEditorDialog
+            open
+            file={photoTarget.file}
+            sessionKey={photoTarget.sessionKey}
+            title="Edit image before inserting"
+            description="Adjust or annotate your image. It will stay local in browser memory until you save."
+            onOpenChange={handlePhotoEditorOpenChange}
+            onSave={handlePhotoEditorSave}
+          />
+        </React.Suspense>
+      )}
     </div>
   )
 }

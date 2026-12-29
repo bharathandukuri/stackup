@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   extractActiveUploadKeysFromFields,
   extractUploadKeys,
-} from "@/features/mcqs/utils/upload-scanner"
+} from "@/lib/markdown-media"
 
 describe("upload-scanner", () => {
   it("extracts inline, reference, and HTML upload:// image keys while ignoring code blocks and inline code", () => {

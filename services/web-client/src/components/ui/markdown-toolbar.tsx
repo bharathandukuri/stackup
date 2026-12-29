@@ -11,13 +11,22 @@ import {
   ListChecksIcon,
   ListIcon,
   ListOrderedIcon,
+  MessageSquareQuoteIcon,
   QuoteIcon,
+  Redo2Icon,
   SigmaIcon,
+  SquareFunctionIcon,
   StrikethroughIcon,
   TableIcon,
+  Undo2Icon,
 } from "lucide-react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
+import {
+  resolveToolbarItems,
+  type ToolbarConfig,
+  type ToolbarItem,
+} from "@/components/ui/markdown-toolbar-config"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,6 +67,7 @@ const CODE_LANGUAGES = [
   { label: "SQL", value: "sql" },
   { label: "Bash", value: "bash" },
   { label: "JSON", value: "json" },
+  { label: "Mermaid", value: "mermaid" },
   { label: "Plain text", value: "text" },
 ] as const
 
@@ -194,125 +204,227 @@ export const SHORTCUT_TRANSFORMS: Record<string, MarkdownTransform> = {
 
 interface MarkdownToolbarProps {
   disabled: boolean
+  toolbar?: ToolbarConfig
+  canUndo?: boolean
+  canRedo?: boolean
+  onUndo?: () => void
+  onRedo?: () => void
   onApply: (transform: MarkdownTransform) => void
   onSelectImageFiles?: (files: File[]) => void
 }
 
 export function MarkdownToolbar({
   disabled,
+  toolbar = "all",
+  canUndo = true,
+  canRedo = true,
+  onUndo,
+  onRedo,
   onApply,
   onSelectImageFiles,
 }: MarkdownToolbarProps) {
   const imageInputRef = React.useRef<HTMLInputElement | null>(null)
-  return (
-    <div className="flex flex-wrap items-center gap-1 border-b border-border/60 bg-muted/20 px-3 py-1.5">
-      <div className="flex items-center gap-0.5">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={disabled}
-                aria-label="Heading level"
-                className="h-7 gap-1 px-2 text-xs"
-              />
+  const items = React.useMemo(
+    () =>
+      resolveToolbarItems(toolbar, {
+        canInsertImage: Boolean(onSelectImageFiles),
+      }),
+    [toolbar, onSelectImageFiles],
+  )
+
+  if (items.length === 0) {
+    return null
+  }
+
+  const renderItem = (item: ToolbarItem, index: number): React.ReactNode => {
+    switch (item) {
+      case "separator":
+        return <ToolbarDivider key={`sep-${index}`} />
+      case "undo":
+        return onUndo ? (
+          <ToolbarButton
+            key={item}
+            label="Undo (Ctrl+Z)"
+            disabled={disabled || !canUndo}
+            onClick={onUndo}
+          >
+            <Undo2Icon />
+          </ToolbarButton>
+        ) : null
+      case "redo":
+        return onRedo ? (
+          <ToolbarButton
+            key={item}
+            label="Redo (Ctrl+Y)"
+            disabled={disabled || !canRedo}
+            onClick={onRedo}
+          >
+            <Redo2Icon />
+          </ToolbarButton>
+        ) : null
+      case "heading":
+        return (
+          <DropdownMenu key={item}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={disabled}
+                  aria-label="Heading level"
+                  className="h-7 gap-1 px-2 text-xs"
+                />
+              }
+            >
+              <Heading2Icon className="size-3.5" />
+              <ChevronDownIcon className="size-3 opacity-60" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-36">
+              <DropdownMenuItem
+                onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "# ", "Heading 1"))}
+              >
+                <span className="font-semibold">H1</span> Large heading
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "## ", "Heading 2"))}
+              >
+                <span className="font-semibold">H2</span> Section heading
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "### ", "Heading 3"))}
+              >
+                <span className="font-semibold">H3</span> Subheading
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )
+      case "bold":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Bold (Ctrl+B)"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "**", "bold text"))}
+          >
+            <BoldIcon />
+          </ToolbarButton>
+        )
+      case "italic":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Italic (Ctrl+I)"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "*", "italic text"))}
+          >
+            <ItalicIcon />
+          </ToolbarButton>
+        )
+      case "strikethrough":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Strikethrough"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "~~", "strikethrough"))}
+          >
+            <StrikethroughIcon />
+          </ToolbarButton>
+        )
+      case "code":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Inline code (Ctrl+E)"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "`", "code"))}
+          >
+            <CodeIcon />
+          </ToolbarButton>
+        )
+      case "inlineMath":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Inline math ($...$)"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "$", "x"))}
+          >
+            <SigmaIcon />
+          </ToolbarButton>
+        )
+      case "blockMath":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Block math ($$...$$)"
+            disabled={disabled}
+            onClick={() =>
+              onApply((v, s, e) => {
+                const selected = v.slice(s, e)
+                const body = selected || "x"
+                const snippet = `$$\n${body}\n$$`
+                return insertBlock(v, s, e, snippet, 3, 3 + body.length)
+              })
             }
           >
-            <Heading2Icon className="size-3.5" />
-            <ChevronDownIcon className="size-3 opacity-60" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-36">
-            <DropdownMenuItem
-              onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "# ", "Heading 1"))}
-            >
-              <span className="font-semibold">H1</span> Large heading
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "## ", "Heading 2"))}
-            >
-              <span className="font-semibold">H2</span> Section heading
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "### ", "Heading 3"))}
-            >
-              <span className="font-semibold">H3</span> Subheading
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <ToolbarButton
-          label="Bold (Ctrl+B)"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "**", "bold text"))}
-        >
-          <BoldIcon />
-        </ToolbarButton>
-        <ToolbarButton
-          label="Italic (Ctrl+I)"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "*", "italic text"))}
-        >
-          <ItalicIcon />
-        </ToolbarButton>
-        <ToolbarButton
-          label="Strikethrough"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "~~", "strikethrough"))}
-        >
-          <StrikethroughIcon />
-        </ToolbarButton>
-        <ToolbarButton
-          label="Inline code (Ctrl+E)"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => toggleWrapMarker(v, s, e, "`", "code"))}
-        >
-          <CodeIcon />
-        </ToolbarButton>
-      </div>
-
-      <ToolbarDivider />
-
-      <div className="flex items-center gap-0.5">
-        <ToolbarButton
-          label="Bullet list"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "- ", "List item"))}
-        >
-          <ListIcon />
-        </ToolbarButton>
-        <ToolbarButton
-          label="Numbered list"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "1. ", "List item"))}
-        >
-          <ListOrderedIcon />
-        </ToolbarButton>
-        <ToolbarButton
-          label="Checklist"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "- [ ] ", "Task item"))}
-        >
-          <ListChecksIcon />
-        </ToolbarButton>
-        <ToolbarButton
-          label="Blockquote"
-          disabled={disabled}
-          onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "> ", "Quote"))}
-        >
-          <QuoteIcon />
-        </ToolbarButton>
-      </div>
-
-      <ToolbarDivider />
-
-      <div className="flex items-center gap-1">
-        <CodeBlockMenu disabled={disabled} onApply={onApply} />
-        <MathInsertPopover disabled={disabled} onApply={onApply} />
-        <LinkInsertPopover disabled={disabled} onApply={onApply} />
-        {onSelectImageFiles && (
-          <>
+            <SquareFunctionIcon />
+          </ToolbarButton>
+        )
+      case "math":
+        return <MathInsertPopover key={item} disabled={disabled} onApply={onApply} />
+      case "bulletList":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Bullet list"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "- ", "List item"))}
+          >
+            <ListIcon />
+          </ToolbarButton>
+        )
+      case "orderedList":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Numbered list"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "1. ", "List item"))}
+          >
+            <ListOrderedIcon />
+          </ToolbarButton>
+        )
+      case "checklist":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Checklist"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "- [ ] ", "Task item"))}
+          >
+            <ListChecksIcon />
+          </ToolbarButton>
+        )
+      case "quote":
+        return (
+          <ToolbarButton
+            key={item}
+            label="Blockquote"
+            disabled={disabled}
+            onClick={() => onApply((v, s, e) => prefixLines(v, s, e, "> ", "Quote"))}
+          >
+            <QuoteIcon />
+          </ToolbarButton>
+        )
+      case "codeBlock":
+        return <CodeBlockMenu key={item} disabled={disabled} onApply={onApply} />
+      case "link":
+        return <LinkInsertPopover key={item} disabled={disabled} onApply={onApply} />
+      case "image":
+        return onSelectImageFiles ? (
+          <React.Fragment key={item}>
             <input
               ref={imageInputRef}
               type="file"
@@ -334,10 +446,21 @@ export function MarkdownToolbar({
             >
               <ImagePlusIcon />
             </ToolbarButton>
-          </>
-        )}
-        <TableGridPopover disabled={disabled} onApply={onApply} />
-      </div>
+          </React.Fragment>
+        ) : null
+      case "table":
+        return <TableGridPopover key={item} disabled={disabled} onApply={onApply} />
+      case "callout":
+        return <CalloutMenu key={item} disabled={disabled} onApply={onApply} />
+    }
+  }
+
+  return (
+    <div
+      data-slot="markdown-toolbar"
+      className="flex flex-wrap items-center gap-1 border-b border-border/60 bg-muted/20 px-3 py-1.5"
+    >
+      {items.map((item, index) => renderItem(item, index))}
     </div>
   )
 }
@@ -684,5 +807,67 @@ function TableGridPopover({
         </div>
       </PopoverContent>
     </Popover>
+  )
+}
+
+const CALLOUT_PRESETS = [
+  { label: "Note", tag: "NOTE" },
+  { label: "Tip", tag: "TIP" },
+  { label: "Important", tag: "IMPORTANT" },
+  { label: "Warning", tag: "WARNING" },
+  { label: "Caution", tag: "CAUTION" },
+] as const
+
+function CalloutMenu({
+  disabled,
+  onApply,
+}: {
+  disabled: boolean
+  onApply: (transform: MarkdownTransform) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={disabled}
+            aria-label="Insert callout"
+            className="h-7 gap-1 rounded-lg px-2 text-xs"
+          />
+        }
+      >
+        <MessageSquareQuoteIcon className="size-3.5" />
+        <span className="hidden sm:inline">Callout</span>
+        <ChevronDownIcon className="size-3 opacity-60" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-36">
+        {CALLOUT_PRESETS.map((preset) => (
+          <DropdownMenuItem
+            key={preset.tag}
+            onClick={() =>
+              onApply((v, s, e) => {
+                const selected = v.slice(s, e)
+                const body = selected || `${preset.label} details...`
+                const header = `> [!${preset.tag}]\n> `
+                const snippet = `${header}${body.replace(/\n/g, "\n> ")}`
+                return insertBlock(
+                  v,
+                  s,
+                  e,
+                  snippet,
+                  header.length,
+                  snippet.length,
+                )
+              })
+            }
+          >
+            {preset.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -118,4 +118,87 @@ class MediaCleanupServiceTest {
 
         verify(mediaStorageBackend, never()).deleteIfExists(anyString());
     }
+
+    @Test
+    void respectsMultipleUsageGuardsDuringCleanup() {
+        UUID fileId = UUID.randomUUID();
+        String storageKey = "aa/bb/" + "e".repeat(64) + "-" + fileId + ".png";
+        OffsetDateTime staleAt = OffsetDateTime.now(ZoneOffset.UTC).minusHours(3);
+
+        TransactionStatus txStatus = new SimpleTransactionStatus();
+        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(txStatus);
+
+        MediaUsageGuard secondaryGuard = id -> id.equals(fileId);
+        when(mediaUsageGuard.isFileInUse(fileId)).thenReturn(false);
+        when(storedFileRepository.lockOrphanCandidatesBefore(any(Instant.class), any(), any(), anyInt()))
+                .thenReturn(List.of(new OrphanCandidate(fileId, storageKey, staleAt)));
+
+        MediaCleanupService cleanupService = new MediaCleanupService(
+                storedFileRepository,
+                mediaStorageBackend,
+                List.of(mediaUsageGuard, secondaryGuard),
+                mediaProperties,
+                transactionManager);
+
+        assertThat(cleanupService.cleanupOrphansBefore(Instant.now())).isZero();
+        verify(storedFileRepository, never()).deleteUnreferencedByIdsBefore(any(), any());
+        verify(mediaStorageBackend, never()).deleteIfExists(anyString());
+    }
+
+    @Test
+    void strayFileSweepRespectsDryRunDefaultAndOnlyDeletesMatchingUnbackedFilesWhenEnabled() {
+        UUID strayUuid = UUID.randomUUID();
+        UUID backedUuid = UUID.randomUUID();
+        String strayStorageKey = "11/22/" + "a".repeat(64) + "-" + strayUuid + ".png";
+        String backedStorageKey = "33/44/" + "b".repeat(64) + "-" + backedUuid + ".webp";
+        String strayTempFile = "55/66/.upload-123456.tmp";
+        String unrelatedFile = "notes/README.md";
+
+        when(mediaStorageBackend.listFilesModifiedBefore(any(Instant.class)))
+                .thenReturn(List.of(strayStorageKey, backedStorageKey, strayTempFile, unrelatedFile));
+        when(storedFileRepository.findExistingStorageKeys(List.of(strayStorageKey, backedStorageKey)))
+                .thenReturn(java.util.Set.of(backedStorageKey));
+
+        // Default dry-run = true -> logs & counts candidates without deleting anything on disk
+        MediaCleanupService dryRunService = new MediaCleanupService(
+                storedFileRepository,
+                mediaStorageBackend,
+                List.of(mediaUsageGuard),
+                mediaProperties,
+                transactionManager);
+        var dryRunResult = dryRunService.cleanupStrayFilesBefore(Instant.now());
+        assertThat(dryRunResult.dryRun()).isTrue();
+        assertThat(dryRunResult.candidateCount()).isEqualTo(2);
+        assertThat(dryRunResult.deletedCount()).isZero();
+        verify(mediaStorageBackend, never()).deleteIfExists(anyString());
+
+        // Dry-run disabled -> deletes ONLY unbacked storage key and stray .tmp, preserving DB-backed & unrelated files
+        MediaProperties activeProps = new MediaProperties(
+                "./.data/media-test",
+                "/api/media",
+                DataSize.ofMegabytes(5),
+                8192,
+                8192,
+                25_000_000L,
+                Duration.ofHours(1),
+                "0 0 * * * *",
+                false);
+        when(mediaStorageBackend.deleteIfExists(strayTempFile)).thenReturn(true);
+        when(mediaStorageBackend.deleteIfExists(strayStorageKey)).thenReturn(true);
+
+        MediaCleanupService activeService = new MediaCleanupService(
+                storedFileRepository,
+                mediaStorageBackend,
+                List.of(mediaUsageGuard),
+                activeProps,
+                transactionManager);
+        var activeResult = activeService.cleanupStrayFilesBefore(Instant.now());
+        assertThat(activeResult.dryRun()).isFalse();
+        assertThat(activeResult.candidateCount()).isEqualTo(2);
+        assertThat(activeResult.deletedCount()).isEqualTo(2);
+        verify(mediaStorageBackend).deleteIfExists(strayStorageKey);
+        verify(mediaStorageBackend).deleteIfExists(strayTempFile);
+        verify(mediaStorageBackend, never()).deleteIfExists(backedStorageKey);
+        verify(mediaStorageBackend, never()).deleteIfExists(unrelatedFile);
+    }
 }

@@ -161,6 +161,26 @@ public class MarkdownMediaService {
         return new ProcessedMarkdownResult(rewrittenFields, allReferencedFileIds);
     }
 
+    public Set<UUID> extractExistingFileIds(List<String> fields) {
+        if (fields == null || fields.isEmpty()) {
+            return Set.of();
+        }
+        String publicUrlPrefixWithSlash = normalizedPublicUrlPrefixWithSlash();
+        Set<UUID> existingIds = new LinkedHashSet<>();
+        for (String field : fields) {
+            for (ImageReference ref : extractImageReferencesWithOriginalOffsets(field)) {
+                String url = ref.url().trim();
+                if (url.startsWith(FILE_PREFIX)) {
+                    existingIds.add(parseUuidStrict(url.substring(FILE_PREFIX.length()), url));
+                } else if (url.startsWith(publicUrlPrefixWithSlash)) {
+                    existingIds.add(parseUuidStrict(
+                            url.substring(publicUrlPrefixWithSlash.length()), url));
+                }
+            }
+        }
+        return existingIds;
+    }
+
     public Set<UUID> extractReferencedFileIds(List<String> canonicalFields) {
         Set<UUID> ids = new LinkedHashSet<>();
         for (String field : canonicalFields) {
