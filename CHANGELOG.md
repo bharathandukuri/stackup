@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/bharathandukuri/stackup/compare/v0.6.0...v0.7.0) (2026-12-30)
+
+
+### Features
+
+* add assessment authoring and publishing ([#30](https://github.com/bharathandukuri/stackup/issues/30)) ([676a489](https://github.com/bharathandukuri/stackup/commit/676a4892e5ef6fc4da70c07102299e8c8b2ce7bd8acc04d3fde363119b9bfe0e))
+
 ## [0.6.0](https://github.com/bharathandukuri/stackup/compare/v0.5.1...v0.6.0) (2026-12-30)
 
 
