@@ -14,6 +14,10 @@ export const API_ERROR_CODES = {
   TOPIC_ALREADY_EXISTS: "TOPIC_ALREADY_EXISTS",
   TOPIC_IN_USE: "TOPIC_IN_USE",
   MCQ_IN_USE: "MCQ_IN_USE",
+  MCQ_NOT_PUBLISHED: "MCQ_NOT_PUBLISHED",
+  ASSESSMENT_NOT_EDITABLE: "ASSESSMENT_NOT_EDITABLE",
+  ASSESSMENT_INVALID_STATE: "ASSESSMENT_INVALID_STATE",
+  ASSESSMENT_IN_USE: "ASSESSMENT_IN_USE",
   OPTIMISTIC_LOCK_CONFLICT: "OPTIMISTIC_LOCK_CONFLICT",
   BAD_REQUEST: "BAD_REQUEST",
   CAPTCHA_FAILED: "CAPTCHA_FAILED",
@@ -74,7 +78,15 @@ function getFallbackMessageForCode(
     case API_ERROR_CODES.TOPIC_IN_USE:
       return "This topic cannot be modified or deleted while it is in use."
     case API_ERROR_CODES.MCQ_IN_USE:
-      return "This MCQ is used in a published assessment."
+      return "This MCQ is used in an assessment and cannot be deleted."
+    case API_ERROR_CODES.MCQ_NOT_PUBLISHED:
+      return "All questions in an assessment must be published before they can be used."
+    case API_ERROR_CODES.ASSESSMENT_NOT_EDITABLE:
+      return "This assessment can only be edited while it is in draft status."
+    case API_ERROR_CODES.ASSESSMENT_INVALID_STATE:
+      return "This action is not valid for the assessment's current status."
+    case API_ERROR_CODES.ASSESSMENT_IN_USE:
+      return "This assessment already has candidate attempts and cannot be modified."
     case API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT:
       return "This record was modified elsewhere. Refresh and try again."
     case API_ERROR_CODES.BAD_REQUEST:

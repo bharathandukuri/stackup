@@ -73,7 +73,7 @@ public class SecurityConfig {
                     if (environment.acceptsProfiles(Profiles.of("dev"))) {
                         auth.requestMatchers("/dev/mail/**").permitAll();
                     }
-                    auth.requestMatchers("/users/**", "/topics/**", "/mcqs/**").hasRole("ADMIN");
+                    auth.requestMatchers("/users/**", "/topics/**", "/mcqs/**", "/assessments/**").hasRole("ADMIN");
                     auth.anyRequest().authenticated();
                 })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

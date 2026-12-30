@@ -15,7 +15,6 @@ import {
   FileEditIcon,
   FolderInputIcon,
   ListChecksIcon,
-  LockIcon,
   PencilIcon,
   Trash2Icon,
   XIcon,
@@ -379,15 +378,6 @@ export function McqBankPanel({
                 </span>
                 <span>·</span>
                 <span>{item.optionCount} options</span>
-                {item.usedInPublishedAssessment && (
-                  <>
-                    <span>·</span>
-                    <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
-                      <LockIcon className="size-3" />
-                      In published assessment
-                    </span>
-                  </>
-                )}
               </div>
             </div>
           )
@@ -446,10 +436,7 @@ export function McqBankPanel({
                 <span>Preview</span>
               </TableRowActionItem>
 
-              <TableRowActionItem
-                disabled={target.usedInPublishedAssessment}
-                onClick={() => onEditMcq(target.id)}
-              >
+              <TableRowActionItem onClick={() => onEditMcq(target.id)}>
                 <PencilIcon />
                 <span>Edit</span>
               </TableRowActionItem>
@@ -491,7 +478,6 @@ export function McqBankPanel({
 
               <TableRowActionItem
                 variant="destructive"
-                disabled={target.usedInPublishedAssessment}
                 onClick={() => {
                   setActionError(null)
                   setPendingAction({ type: "delete", mcq: target })
@@ -623,9 +609,6 @@ export function McqBankPanel({
 
   const table = useAppTable(tableOptions)
   const selectedRows = mcqs.filter((item) => Boolean(rowSelection[item.id]))
-  const lockedSelectedCount = selectedRows.filter(
-    (item) => item.usedInPublishedAssessment,
-  ).length
 
   const handleConfirmAction = async (options?: { targetTopicId?: string }) => {
     if (!pendingAction) {
@@ -760,11 +743,6 @@ export function McqBankPanel({
                   question{selectedRows.length === 1 ? "" : "s"} selected on
                   this page
                 </span>
-                {lockedSelectedCount > 0 && (
-                  <span className="text-amber-600 dark:text-amber-400">
-                    ({lockedSelectedCount} locked in published assessments)
-                  </span>
-                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
@@ -842,12 +820,7 @@ export function McqBankPanel({
                   size="sm"
                   variant="destructive"
                   className="h-8 gap-1.5 rounded-xl"
-                  disabled={isMutationPending || lockedSelectedCount > 0}
-                  title={
-                    lockedSelectedCount > 0
-                      ? "Deselect locked questions before deleting"
-                      : undefined
-                  }
+                  disabled={isMutationPending}
                   onClick={() => {
                     setActionError(null)
                     setPendingAction({

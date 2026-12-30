@@ -71,32 +71,16 @@ class McqInUseIntegrationTest extends AbstractIntegrationTest {
         UUID freeId = createMcq(adminJwt, topicA, "Free question");
         UUID inUseId = createMcq(adminJwt, topicA, "In-use question");
 
-        when(mcqUsageGuard.isAnyUsedInPublishedAssessment(any())).thenAnswer(inv -> {
+        when(mcqUsageGuard.isAnyUsedInAssessment(any())).thenAnswer(inv -> {
             Collection<UUID> ids = inv.getArgument(0);
             return ids.contains(inUseId);
         });
-        when(mcqUsageGuard.isUsedInPublishedAssessment(inUseId)).thenReturn(true);
+        when(mcqUsageGuard.isUsedInAnyAssessment(inUseId)).thenReturn(true);
 
         mockMvc.perform(post("/mcqs/bulk/delete")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new BulkMcqIdsRequest(List.of(freeId, inUseId)))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("MCQ_IN_USE"));
-
-        mockMvc.perform(post("/mcqs/bulk/status")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new BulkMcqStatusRequest(List.of(freeId, inUseId), McqStatus.DRAFT))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("MCQ_IN_USE"));
-
-        mockMvc.perform(post("/mcqs/bulk/topic")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(
-                                new BulkMcqTopicRequest(List.of(freeId, inUseId), topicB))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MCQ_IN_USE"));
 
@@ -107,7 +91,23 @@ class McqInUseIntegrationTest extends AbstractIntegrationTest {
         assertThat(untouchedInUse.getTopicId()).isEqualTo(topicA);
         assertThat(untouchedInUse.getStatus()).isEqualTo(McqStatus.PUBLISHED);
 
-        // Archiving bulk action IS allowed even when an MCQ is in a published assessment
+        // Bulk status changes (DRAFT / ARCHIVED) and topic moves are allowed because snapshots isolate published assessments
+        mockMvc.perform(post("/mcqs/bulk/status")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new BulkMcqStatusRequest(List.of(freeId, inUseId), McqStatus.DRAFT))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affectedCount").value(2));
+
+        mockMvc.perform(post("/mcqs/bulk/topic")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new BulkMcqTopicRequest(List.of(freeId, inUseId), topicB))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.affectedCount").value(2));
+
         mockMvc.perform(post("/mcqs/bulk/status")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)

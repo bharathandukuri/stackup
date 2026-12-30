@@ -5,7 +5,6 @@ import {
   ArrowLeftIcon,
   CheckIcon,
   ImageIcon,
-  LockIcon,
   PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
@@ -223,10 +222,6 @@ export function McqForm({
 
   const bypassBlockerRef = useRef(false)
 
-  const isLocked = Boolean(
-    mode === "edit" && initialMcq?.usedInPublishedAssessment,
-  )
-
   const topicOptions = useMemo(() => flattenTopicOptions(roots), [roots])
   const validInitialTopicId = useMemo(() => {
     if (mode === "edit") {
@@ -251,9 +246,6 @@ export function McqForm({
       onSubmit: mcqFormSchema,
     },
     onSubmit: async ({ value }) => {
-      if (isLocked) {
-        return
-      }
       setSubmitError(null)
       setIsConflictError(false)
       setUploadAlert(null)
@@ -362,11 +354,11 @@ export function McqForm({
   }, [form, initialMcq, mode])
 
   const hasUnsavedWork = useCallback(() => {
-    if (bypassBlockerRef.current || isLocked) {
+    if (bypassBlockerRef.current) {
       return false
     }
     return form.state.isDirty || media.stagedCount > 0
-  }, [form, isLocked, media.stagedCount])
+  }, [form, media.stagedCount])
 
   const blocker = useBlocker({
     shouldBlockFn: () => hasUnsavedWork(),
@@ -376,9 +368,6 @@ export function McqForm({
 
   const handleStageImages = useCallback(
     async (files: File[]): Promise<string[]> => {
-      if (isLocked) {
-        return []
-      }
       setUploadAlert(null)
 
       const snippets: string[] = []
@@ -396,7 +385,7 @@ export function McqForm({
       }
       return snippets
     },
-    [isLocked, media],
+    [media],
   )
 
   return (
@@ -461,17 +450,6 @@ export function McqForm({
         />
       </div>
 
-      {isLocked && (
-        <Alert className="rounded-2xl border-amber-500/40 bg-amber-500/10">
-          <LockIcon className="text-amber-600 dark:text-amber-400" />
-          <AlertTitle>Question locked</AlertTitle>
-          <AlertDescription>
-            This MCQ is used in a published assessment and can no longer be
-            edited or deleted. You may still duplicate or archive it.
-          </AlertDescription>
-        </Alert>
-      )}
-
       {submitError && (
         <Alert variant="destructive" className="rounded-2xl">
           <AlertCircleIcon />
@@ -534,7 +512,6 @@ export function McqForm({
                     <FieldLabel htmlFor="mcq-topic-select">Topic *</FieldLabel>
                     <Select
                       value={field.state.value}
-                      disabled={isLocked}
                       onValueChange={(nextValue) =>
                         field.handleChange(nextValue ?? "")
                       }
@@ -577,7 +554,6 @@ export function McqForm({
                   </FieldLabel>
                   <Select
                     value={field.state.value}
-                    disabled={isLocked}
                     onValueChange={(nextValue) => {
                       if (nextValue) {
                         field.handleChange(nextValue as McqDifficulty)
@@ -612,7 +588,6 @@ export function McqForm({
                   </FieldLabel>
                   <Select
                     value={field.state.value}
-                    disabled={isLocked}
                     onValueChange={(nextValue) => {
                       if (!nextValue) {
                         return
@@ -662,7 +637,6 @@ export function McqForm({
                   <FieldLabel htmlFor="mcq-status-select">Status</FieldLabel>
                   <Select
                     value={field.state.value}
-                    disabled={isLocked}
                     onValueChange={(nextValue) => {
                       if (nextValue) {
                         field.handleChange(nextValue as McqStatus)
@@ -703,7 +677,6 @@ export function McqForm({
                 <field.MarkdownEditor
                   label="Prompt Markdown"
                   required
-                  disabled={isLocked}
                   enablePhotoEditor
                   toolbar="all"
                   defaultMode="split"
@@ -743,7 +716,7 @@ export function McqForm({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={isLocked || options.length >= 6}
+                      disabled={options.length >= 6}
                       className="gap-1.5 rounded-xl"
                       onClick={() =>
                         arrayField.pushValue({
@@ -789,9 +762,6 @@ export function McqForm({
                                           correctField.state.value,
                                         )
                                         const handleToggle = () => {
-                                          if (isLocked) {
-                                            return
-                                          }
                                           if (selectionMode === "SINGLE") {
                                             const current =
                                               form.getFieldValue("options")
@@ -816,7 +786,6 @@ export function McqForm({
                                             variant={
                                               isCorrect ? "default" : "outline"
                                             }
-                                            disabled={isLocked}
                                             aria-pressed={isCorrect}
                                             aria-label={`Mark Option ${letter} as correct`}
                                             className={cn(
@@ -840,7 +809,7 @@ export function McqForm({
                                     type="button"
                                     variant="ghost"
                                     size="xs"
-                                    disabled={isLocked || options.length <= 2}
+                                    disabled={options.length <= 2}
                                     aria-label={`Remove Option ${letter}`}
                                     className="gap-1 rounded-lg text-muted-foreground hover:text-destructive"
                                     onClick={() => arrayField.removeValue(index)}
@@ -856,7 +825,6 @@ export function McqForm({
                                     <optLabelField.MarkdownEditor
                                       label={`Option ${letter} Markdown`}
                                       required
-                                      disabled={isLocked}
                                       enablePhotoEditor
                                       toolbar="minimal"
                                       defaultMode="write"
@@ -894,7 +862,6 @@ export function McqForm({
               children={(field) => (
                 <field.MarkdownEditor
                   label="Explanation Markdown"
-                  disabled={isLocked}
                   enablePhotoEditor
                   toolbar="simple"
                   defaultMode="write"
@@ -922,7 +889,6 @@ export function McqForm({
           )}
           <form.AppForm>
             <form.SubmitButton
-              disabled={isLocked}
               loadingLabel={mode === "edit" ? "Saving..." : "Creating..."}
               className="rounded-xl"
             >

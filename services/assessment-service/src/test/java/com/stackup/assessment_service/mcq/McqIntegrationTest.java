@@ -30,6 +30,7 @@ import com.stackup.assessment_service.user.model.Role;
 import com.stackup.assessment_service.user.model.User;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -94,7 +95,11 @@ class McqIntegrationTest extends AbstractIntegrationTest {
     private MediaCleanupService mediaCleanupService;
 
     @Autowired
+    @Qualifier("mcqMediaUsageGuard")
     private MediaUsageGuard mediaUsageGuard;
+
+    @Autowired
+    private List<MediaUsageGuard> mediaUsageGuards;
 
     @Autowired
     private McqUsageGuard mcqUsageGuard;
@@ -1199,7 +1204,7 @@ class McqIntegrationTest extends AbstractIntegrationTest {
         MediaDeletionService failingDeletionService = new MediaDeletionService(
                 storedFileRepository,
                 failingDeleteBackend,
-                List.of(mediaUsageGuard));
+                mediaUsageGuards);
         McqService serviceWithFailingDelete = new McqService(
                 mcqRepository,
                 mcqMediaRefRepository,

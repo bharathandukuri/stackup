@@ -16,6 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -90,6 +91,14 @@ class McqRepositoryIntegrationTest extends AbstractIntegrationTest {
 
         mcqMediaRefRepository.replaceMediaRefs(m1.getId(), List.of());
         assertThat(mcqMediaRefRepository.existsByIdFileId(fileB)).isFalse();
+
+        // lockByIdsForUpdate locks in PostgreSQL unsigned UUID order and ignores unknown IDs
+        UUID missingId = UUID.randomUUID();
+        List<UUID> expectedOrder = List.of(m1.getId(), m2.getId()).stream()
+                .sorted(Comparator.comparing(UUID::toString))
+                .toList();
+        assertThat(mcqRepository.lockByIdsForUpdate(List.of(m2.getId(), missingId, m1.getId())))
+                .containsExactlyElementsOf(expectedOrder);
     }
 
     private Topic createTopic(String name, UUID parentId, short depth) {

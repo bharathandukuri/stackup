@@ -7,5 +7,7 @@ public interface McqUsageGuard {
 
     boolean isUsedInPublishedAssessment(UUID mcqId);
 
-    boolean isAnyUsedInPublishedAssessment(Collection<UUID> mcqIds);
+    boolean isUsedInAnyAssessment(UUID mcqId);
+
+    boolean isAnyUsedInAssessment(Collection<UUID> mcqIds);
 }

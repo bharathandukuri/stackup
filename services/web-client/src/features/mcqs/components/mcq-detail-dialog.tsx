@@ -3,7 +3,6 @@ import {
   AlertCircleIcon,
   CheckCircle2Icon,
   CopyIcon,
-  LockIcon,
   PencilIcon,
   RefreshCwIcon,
   Trash2Icon,
@@ -155,16 +154,6 @@ export function McqDetailDialog({
             </Alert>
           ) : (
             <>
-              {mcq.usedInPublishedAssessment && (
-                <Alert className="rounded-2xl border-amber-500/40 bg-amber-500/10">
-                  <LockIcon className="text-amber-600 dark:text-amber-400" />
-                  <AlertDescription>
-                    Used in a published assessment. Editing and deletion are
-                    disabled, though you can duplicate or archive it.
-                  </AlertDescription>
-                </Alert>
-              )}
-
               <section className="space-y-2">
                 <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                   Prompt
@@ -263,7 +252,6 @@ export function McqDetailDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={mcq.usedInPublishedAssessment}
                   className="gap-1.5 rounded-xl"
                   onClick={() => {
                     onOpenChange(false)
@@ -277,7 +265,6 @@ export function McqDetailDialog({
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={mcq.usedInPublishedAssessment}
                   className="gap-1.5 rounded-xl"
                   onClick={() => {
                     onOpenChange(false)
