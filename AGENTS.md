@@ -1,5 +1,8 @@
 # Agent Instructions
 
+## Git Workflow
+- **Never commit to `main`.** Always create or switch to a feature/fix branch before making changes, and let the user commit unless explicitly instructed otherwise.
+
 ## Backend Architecture (`services/assessment-service`)
 
 ### Repository & Query Boundaries
