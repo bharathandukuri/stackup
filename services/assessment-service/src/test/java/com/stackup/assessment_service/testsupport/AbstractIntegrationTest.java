@@ -44,6 +44,11 @@ public abstract class AbstractIntegrationTest {
     @BeforeEach
     @AfterEach
     void resetPersistenceState() throws IOException {
+        jdbcTemplate.execute("DELETE FROM assessment_question_media_refs");
+        jdbcTemplate.execute("DELETE FROM assessment_option_snapshots");
+        jdbcTemplate.execute("DELETE FROM assessment_question_snapshots");
+        jdbcTemplate.execute("DELETE FROM assessment_questions");
+        jdbcTemplate.execute("DELETE FROM assessments");
         jdbcTemplate.execute("DELETE FROM mcq_media_refs");
         jdbcTemplate.execute("DELETE FROM mcq_options");
         jdbcTemplate.execute("DELETE FROM mcqs");

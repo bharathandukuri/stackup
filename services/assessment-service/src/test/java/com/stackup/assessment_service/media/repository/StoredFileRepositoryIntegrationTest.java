@@ -1,5 +1,14 @@
 package com.stackup.assessment_service.media.repository;
 
+import com.stackup.assessment_service.assessment.model.Assessment;
+import com.stackup.assessment_service.assessment.model.AssessmentOptionSnapshot;
+import com.stackup.assessment_service.assessment.model.AssessmentQuestionMediaRef;
+import com.stackup.assessment_service.assessment.model.AssessmentQuestionMediaRefId;
+import com.stackup.assessment_service.assessment.model.AssessmentQuestionSnapshot;
+import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.assessment.repository.AssessmentQuestionMediaRefRepository;
+import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSnapshotRepository;
+import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
 import com.stackup.assessment_service.mcq.model.Mcq;
 import com.stackup.assessment_service.mcq.model.McqDifficulty;
 import com.stackup.assessment_service.mcq.model.McqOption;
@@ -15,6 +24,8 @@ import com.stackup.assessment_service.topic.model.Topic;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -34,6 +45,15 @@ class StoredFileRepositoryIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private McqMediaRefRepository mcqMediaRefRepository;
+
+    @Autowired
+    private AssessmentRepository assessmentRepository;
+
+    @Autowired
+    private AssessmentQuestionSnapshotRepository assessmentSnapshotRepository;
+
+    @Autowired
+    private AssessmentQuestionMediaRefRepository assessmentMediaRefRepository;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -166,5 +186,46 @@ class StoredFileRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertThat(immediateDeleted).containsExactly(freshKey);
         assertThat(storedFileRepository.findById(freshUnreferenced)).isEmpty();
         assertThat(storedFileRepository.findById(referencedId)).isPresent();
+
+        // Snapshot media ref protects stored file even when mcq_media_refs does not reference it
+        UUID snapshotOnlyFileId = UUID.randomUUID();
+        String hash4 = "4".repeat(64);
+        String snapshotKey = "44/44/" + hash4 + "-" + snapshotOnlyFileId + ".png";
+        storedFileRepository.upsertStoredFile(new UpsertStoredFileCommand(
+                snapshotOnlyFileId, hash4, snapshotKey, "image/png", 64L, "snap.png", 8, 8, null));
+        jdbcTemplate.update("UPDATE stored_files SET last_used_at = ? WHERE id = ?", Timestamp.from(staleTime), snapshotOnlyFileId);
+
+        Assessment published = new Assessment();
+        published.setTitle("Snap Lock Test");
+        published.setStatus(AssessmentStatus.PUBLISHED);
+        published.setDurationMinutes(15);
+        UUID assessmentId = assessmentRepository.saveAndFlush(published).getId();
+
+        AssessmentQuestionSnapshot snapshot = new AssessmentQuestionSnapshot();
+        snapshot.setAssessmentId(assessmentId);
+        snapshot.setSourceMcqId(savedMcq.getId());
+        snapshot.setQuestionOrder(0);
+        snapshot.setMarks(BigDecimal.ONE);
+        snapshot.setNegativeMarks(BigDecimal.ZERO);
+        snapshot.setPromptMarkdown("Img ![s](file:" + snapshotOnlyFileId + ")");
+        snapshot.setDifficulty(McqDifficulty.EASY);
+        snapshot.setSelectionMode(McqSelectionMode.SINGLE);
+        AssessmentOptionSnapshot snapOpt = new AssessmentOptionSnapshot();
+        snapOpt.setOptionOrder(0);
+        snapOpt.setLabelMarkdown("A");
+        snapOpt.setCorrect(true);
+        snapshot.replaceOptions(List.of(snapOpt));
+        UUID snapshotId = assessmentSnapshotRepository.saveAndFlush(snapshot).getId();
+        assessmentMediaRefRepository.saveAndFlush(new AssessmentQuestionMediaRef(
+                new AssessmentQuestionMediaRefId(snapshotId, snapshotOnlyFileId)));
+
+        List<OrphanCandidate> afterSnapCandidates = transactionTemplate.execute(
+                status -> storedFileRepository.lockOrphanCandidatesBefore(cutoff, null, null, 10));
+        assertThat(afterSnapCandidates).extracting(OrphanCandidate::id).doesNotContain(snapshotOnlyFileId);
+
+        List<String> afterSnapDelete = transactionTemplate.execute(
+                status -> storedFileRepository.deleteUnreferencedByIds(List.of(snapshotOnlyFileId)));
+        assertThat(afterSnapDelete).isEmpty();
+        assertThat(storedFileRepository.findById(snapshotOnlyFileId)).isPresent();
     }
 }

@@ -12,9 +12,12 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -105,6 +108,19 @@ public class McqRepositoryCustomImpl implements McqRepositoryCustom {
                 rs.getObject("updated_at", OffsetDateTime.class).toInstant()));
 
         return new PageImpl<>(rows, pageable, totalElements);
+    }
+
+    @Override
+    public List<UUID> lockByIdsForUpdate(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> uniqueIds = new LinkedHashSet<>(ids);
+        MapSqlParameterSource params = new MapSqlParameterSource("ids", uniqueIds);
+        return jdbcTemplate.query(
+                "SELECT id FROM mcqs WHERE id IN (:ids) ORDER BY id ASC FOR UPDATE",
+                params,
+                (rs, rowNum) -> rs.getObject("id", UUID.class));
     }
 
     private static String escapeLikePattern(String input) {

@@ -67,6 +67,9 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
               AND NOT EXISTS (
                   SELECT 1 FROM mcq_media_refs r WHERE r.file_id = stored_files.id
               )
+              AND NOT EXISTS (
+                  SELECT 1 FROM assessment_question_media_refs ar WHERE ar.file_id = stored_files.id
+              )
             ORDER BY last_used_at ASC, id ASC
             FOR UPDATE SKIP LOCKED
             LIMIT :limit
@@ -79,6 +82,9 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
               AND (last_used_at > :cursorTs OR (last_used_at = :cursorTs AND id > :cursorId))
               AND NOT EXISTS (
                   SELECT 1 FROM mcq_media_refs r WHERE r.file_id = stored_files.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM assessment_question_media_refs ar WHERE ar.file_id = stored_files.id
               )
             ORDER BY last_used_at ASC, id ASC
             FOR UPDATE SKIP LOCKED
@@ -106,6 +112,9 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
               AND NOT EXISTS (
                   SELECT 1 FROM mcq_media_refs r WHERE r.file_id = stored_files.id
               )
+              AND NOT EXISTS (
+                  SELECT 1 FROM assessment_question_media_refs ar WHERE ar.file_id = stored_files.id
+              )
             RETURNING storage_key
             """;
 
@@ -114,6 +123,9 @@ public class StoredFileRepositoryCustomImpl implements StoredFileRepositoryCusto
             WHERE id IN (:ids)
               AND NOT EXISTS (
                   SELECT 1 FROM mcq_media_refs r WHERE r.file_id = stored_files.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM assessment_question_media_refs ar WHERE ar.file_id = stored_files.id
               )
             RETURNING storage_key
             """;
