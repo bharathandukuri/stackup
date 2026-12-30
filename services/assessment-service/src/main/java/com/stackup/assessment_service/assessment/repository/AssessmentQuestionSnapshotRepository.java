@@ -17,6 +17,15 @@ public interface AssessmentQuestionSnapshotRepository extends JpaRepository<Asse
     boolean existsBySourceMcqIdIn(Collection<UUID> sourceMcqIds);
 
     @Query("""
+            select count(s) > 0
+            from AssessmentQuestionSnapshot s
+            join Assessment a on a.id = s.assessmentId
+            where s.sourceMcqId = :sourceMcqId
+              and a.status = 'PUBLISHED'
+            """)
+    boolean existsPublishedBySourceMcqId(@Param("sourceMcqId") UUID sourceMcqId);
+
+    @Query("""
             select distinct s
             from AssessmentQuestionSnapshot s
             left join fetch s.options
@@ -26,7 +35,7 @@ public interface AssessmentQuestionSnapshotRepository extends JpaRepository<Asse
     List<AssessmentQuestionSnapshot> findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(
             @Param("assessmentId") UUID assessmentId);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying(flushAutomatically = true)
     @Query("delete from AssessmentQuestionSnapshot s where s.assessmentId = :assessmentId")
     void deleteByAssessmentId(@Param("assessmentId") UUID assessmentId);
 }
