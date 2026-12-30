@@ -78,7 +78,7 @@ function getFallbackMessageForCode(
     case API_ERROR_CODES.TOPIC_IN_USE:
       return "This topic cannot be modified or deleted while it is in use."
     case API_ERROR_CODES.MCQ_IN_USE:
-      return "This MCQ is used in a published assessment."
+      return "This MCQ is used in an assessment and cannot be deleted."
     case API_ERROR_CODES.MCQ_NOT_PUBLISHED:
       return "All questions in an assessment must be published before they can be used."
     case API_ERROR_CODES.ASSESSMENT_NOT_EDITABLE:

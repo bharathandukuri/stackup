@@ -286,7 +286,7 @@ describe("McqBankPanel", () => {
     expect(screen.queryByText(/selected on this page/i)).toBeNull()
   })
 
-  it("blocks bulk delete when a locked question is selected and surfaces 409 MCQ_IN_USE errors", async () => {
+  it("surfaces 409 MCQ_IN_USE error when bulk delete rejects an in-use question", async () => {
     mockUseMcqQuery.mockReturnValue({
       data: undefined,
       isPending: false,
@@ -317,42 +317,30 @@ describe("McqBankPanel", () => {
 
     renderWithTheme(<McqBankHarness />)
 
-    // Select locked row -> bulk Delete disabled, Archive still available
+    // Selecting any row (even one with usedInPublishedAssessment: true) keeps Delete enabled;
+    // the backend enforces deletion blocking across all assessment states with 409 MCQ_IN_USE.
     const checkboxes = screen.getAllByRole("checkbox", { name: /Select row/i })
     fireEvent.click(checkboxes[1])
-    expect(screen.getByText(/1 locked in published assessments/i)).toBeTruthy()
+    expect(screen.queryByText(/locked in published assessments/i)).toBeNull()
     const deleteBtn = screen.getByRole("button", {
       name: /^Delete$/i,
     }) as HTMLButtonElement
-    expect(deleteBtn.disabled).toBe(true)
+    expect(deleteBtn.disabled).toBe(false)
 
-    // Unselect locked row directly via its checkbox -> bulk bar disappears cleanly
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /Select row/i })[1])
-    expect(screen.queryByText(/selected on this page/i)).toBeNull()
-
-    // Re-select locked row, clear via Clear button, then select unlocked mcq-1
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /Select row/i })[1])
-    expect(screen.getByText(/1 locked in published assessments/i)).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: /^Clear$/i }))
-    expect(screen.queryByText(/selected on this page/i)).toBeNull()
-    fireEvent.click(screen.getAllByRole("checkbox", { name: /Select row/i })[0])
-    const activeDeleteBtn = screen.getByRole("button", {
-      name: /^Delete$/i,
-    }) as HTMLButtonElement
-    expect(activeDeleteBtn.disabled).toBe(false)
-
-    fireEvent.click(activeDeleteBtn)
+    fireEvent.click(deleteBtn)
     fireEvent.click(screen.getByRole("button", { name: /^Delete 1 MCQ$/i }))
 
     await waitFor(() => {
       expect(
-        screen.getByText("This MCQ is used in a published assessment."),
+        screen.getByText(
+          "This MCQ is used in an assessment and cannot be deleted.",
+        ),
       ).toBeTruthy()
     })
-    expect(mockBulkDeleteMcqs).toHaveBeenCalledWith(["mcq-1"])
+    expect(mockBulkDeleteMcqs).toHaveBeenCalledWith(["mcq-locked"])
   })
 
-  it("opens McqDetailDialog on row click with rendered markdown, correct highlight, and locks Edit/Delete when in use", async () => {
+  it("opens McqDetailDialog on row click with rendered markdown, correct highlight, and allows Edit, Delete, and Duplicate", async () => {
     const lockedDetail: McqDetail = {
       id: "mcq-locked",
       topicId: "topic-1",
@@ -428,9 +416,12 @@ describe("McqBankPanel", () => {
       name: /^Duplicate$/i,
     }) as HTMLButtonElement
 
-    expect(editBtn.disabled).toBe(true)
-    expect(deleteBtn.disabled).toBe(true)
+    expect(editBtn.disabled).toBe(false)
+    expect(deleteBtn.disabled).toBe(false)
     expect(duplicateBtn.disabled).toBe(false)
+    expect(
+      screen.queryByText(/Editing and deletion are disabled/i),
+    ).toBeNull()
   })
 
   it("supports bulk Archive status update, bulk Move topic, and clears selection when faceted filters change", async () => {
