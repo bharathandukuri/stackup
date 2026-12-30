@@ -24,6 +24,7 @@ import com.stackup.assessment_service.topic.repository.TopicRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -36,6 +37,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -120,7 +122,7 @@ class McqServiceTest {
     }
 
     @Test
-    void publishedAssessmentGuardBlocksEditDeleteMoveButAllowsArchiveAndDuplicate() {
+    void assessmentGuardBlocksDeleteOnlyWhileAllowingEditsStatusChangesMovesAndDuplicate() {
         UUID topicId = UUID.randomUUID();
         Topic topic = new Topic();
         topic.setId(topicId);
@@ -148,55 +150,26 @@ class McqServiceTest {
         opt2.setCorrect(false);
         existing.replaceOptions(List.of(opt1, opt2));
 
-        when(mcqUsageGuard.isUsedInPublishedAssessment(mcqId)).thenReturn(true);
-        when(mcqUsageGuard.isAnyUsedInPublishedAssessment(List.of(mcqId))).thenReturn(true);
+        when(mcqRepository.lockByIdsForUpdate(List.of(mcqId))).thenReturn(List.of(mcqId));
+        when(mcqRepository.findAllById(List.of(mcqId))).thenReturn(List.of(existing));
+        when(mcqUsageGuard.isUsedInAnyAssessment(mcqId)).thenReturn(true);
+        when(mcqUsageGuard.isAnyUsedInAssessment(List.of(mcqId))).thenReturn(true);
 
-        // Cannot edit
-        assertThatThrownBy(() -> mcqService.updateMcq(
-                mcqId,
-                new UpdateMcqRequest(
-                        topicId,
-                        "New?",
-                        null,
-                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
-                        McqDifficulty.MEDIUM,
-                        McqSelectionMode.SINGLE,
-                        McqStatus.PUBLISHED,
-                        Map.of(),
-                        2L),
-                List.of(),
-                UUID.randomUUID()))
-                .isInstanceOf(ConflictException.class)
-                .extracting(ex -> ((ConflictException) ex).getErrorCode())
-                .isEqualTo(ErrorCode.MCQ_IN_USE);
-
-        // Cannot delete or bulk-delete or bulk-move or set status back to DRAFT
+        // Cannot delete or bulk-delete when used in any assessment
         assertThatThrownBy(() -> mcqService.deleteMcq(mcqId))
                 .isInstanceOf(ConflictException.class)
                 .extracting(ex -> ((ConflictException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.MCQ_IN_USE);
 
-        when(mcqRepository.findAllById(List.of(mcqId))).thenReturn(List.of(existing));
         assertThatThrownBy(() -> mcqService.bulkDelete(new BulkMcqIdsRequest(List.of(mcqId))))
                 .isInstanceOf(ConflictException.class)
                 .extracting(ex -> ((ConflictException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.MCQ_IN_USE);
         verify(mcqRepository, never()).deleteAll(any());
 
-        when(topicRepository.findById(topicId)).thenReturn(Optional.of(topic));
-        assertThatThrownBy(() -> mcqService.bulkUpdateTopic(new BulkMcqTopicRequest(List.of(mcqId), topicId)))
-                .isInstanceOf(ConflictException.class)
-                .extracting(ex -> ((ConflictException) ex).getErrorCode())
-                .isEqualTo(ErrorCode.MCQ_IN_USE);
-        verify(mcqRepository, never()).saveAllAndFlush(any());
-
-        assertThatThrownBy(() -> mcqService.updateMcqStatus(mcqId, new UpdateMcqStatusRequest(McqStatus.DRAFT, 2L)))
-                .isInstanceOf(ConflictException.class)
-                .extracting(ex -> ((ConflictException) ex).getErrorCode())
-                .isEqualTo(ErrorCode.MCQ_IN_USE);
-
-        // CAN archive via status and bulk status, and CAN duplicate
+        // CAN edit, change status (DRAFT or ARCHIVED), bulk-move topic, and duplicate
         when(mcqRepository.findById(mcqId)).thenReturn(Optional.of(existing));
+        when(topicRepository.findById(topicId)).thenReturn(Optional.of(topic));
         when(mcqRepository.saveAndFlush(any(Mcq.class))).thenAnswer(inv -> {
             Mcq saved = inv.getArgument(0);
             if (saved.getId() == null) {
@@ -206,15 +179,88 @@ class McqServiceTest {
         });
         when(markdownMediaService.expandForResponse(any())).thenAnswer(inv -> inv.getArgument(0));
         when(markdownMediaService.extractReferencedFileIds(any())).thenReturn(Set.of());
+        when(markdownMediaService.extractExistingFileIds(any())).thenReturn(Set.of());
+        when(markdownMediaService.processForStorage(any(), any(), any(), any()))
+                .thenReturn(new MarkdownMediaService.ProcessedMarkdownResult(
+                        List.of("Updated prompt", "", "A", "B"),
+                        Set.of()));
 
-        McqResponse archived = mcqService.updateMcqStatus(mcqId, new UpdateMcqStatusRequest(McqStatus.ARCHIVED, 2L));
-        assertThat(archived.status()).isEqualTo(McqStatus.ARCHIVED);
+        McqResponse edited = mcqService.updateMcq(
+                mcqId,
+                new UpdateMcqRequest(
+                        topicId,
+                        "Updated prompt",
+                        null,
+                        List.of(new McqOptionRequest("A", true), new McqOptionRequest("B", false)),
+                        McqDifficulty.MEDIUM,
+                        McqSelectionMode.SINGLE,
+                        McqStatus.PUBLISHED,
+                        Map.of(),
+                        2L),
+                List.of(),
+                UUID.randomUUID());
+        assertThat(edited.promptMarkdown()).isEqualTo("Updated prompt");
+
+        McqResponse reverted = mcqService.updateMcqStatus(mcqId, new UpdateMcqStatusRequest(McqStatus.DRAFT, 2L));
+        assertThat(reverted.status()).isEqualTo(McqStatus.DRAFT);
 
         assertThat(mcqService.bulkUpdateStatus(new BulkMcqStatusRequest(List.of(mcqId), McqStatus.ARCHIVED))
+                .affectedCount()).isEqualTo(1);
+        assertThat(mcqService.bulkUpdateTopic(new BulkMcqTopicRequest(List.of(mcqId), topicId))
                 .affectedCount()).isEqualTo(1);
 
         McqResponse duplicated = mcqService.duplicateMcq(mcqId, new DuplicateMcqRequest(null), UUID.randomUUID());
         assertThat(duplicated.id()).isNotEqualTo(mcqId);
         assertThat(duplicated.status()).isEqualTo(McqStatus.DRAFT);
+    }
+
+    @Test
+    void updateMcqLocksMcqRowBeforeStoredFilesIncludingOptionsOnlyEdits() {
+        UUID topicId = UUID.randomUUID();
+        Topic topic = new Topic();
+        topic.setId(topicId);
+        topic.setName("Trees");
+
+        UUID mcqId = UUID.randomUUID();
+        UUID fileId = UUID.randomUUID();
+        Mcq existing = new Mcq();
+        existing.setId(mcqId);
+        existing.setTopicId(topicId);
+        existing.setPromptMarkdown("Img ![tree](file:" + fileId + ")");
+        existing.setDifficulty(McqDifficulty.EASY);
+        existing.setSelectionMode(McqSelectionMode.SINGLE);
+        existing.setStatus(McqStatus.PUBLISHED);
+        existing.setLockVersion(0L);
+
+        when(mcqRepository.lockByIdsForUpdate(List.of(mcqId))).thenReturn(List.of(mcqId));
+        when(mcqRepository.findById(mcqId)).thenReturn(Optional.of(existing));
+        when(topicRepository.findById(topicId)).thenReturn(Optional.of(topic));
+        when(mcqMediaRefRepository.findFileIdsByMcqId(mcqId)).thenReturn(Set.of(fileId));
+        when(markdownMediaService.extractExistingFileIds(any())).thenReturn(Set.of(fileId));
+        when(markdownMediaService.processForStorage(any(), any(), any(), any()))
+                .thenReturn(new MarkdownMediaService.ProcessedMarkdownResult(
+                        List.of("Img ![tree](file:" + fileId + ")", "", "New Option 1", "New Option 2"),
+                        Set.of(fileId)));
+        when(mcqRepository.saveAndFlush(any(Mcq.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(markdownMediaService.expandForResponse(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mcqService.updateMcq(
+                mcqId,
+                new UpdateMcqRequest(
+                        topicId,
+                        "Img ![tree](/api/media/" + fileId + ")",
+                        null,
+                        List.of(new McqOptionRequest("New Option 1", false), new McqOptionRequest("New Option 2", true)),
+                        McqDifficulty.EASY,
+                        McqSelectionMode.SINGLE,
+                        McqStatus.PUBLISHED,
+                        Map.of(),
+                        0L),
+                List.of(),
+                UUID.randomUUID());
+
+        InOrder order = inOrder(mcqRepository, mediaStorageService);
+        order.verify(mcqRepository).lockByIdsForUpdate(List.of(mcqId));
+        order.verify(mediaStorageService).lockStoredFilesByIds(Set.of(fileId));
     }
 }

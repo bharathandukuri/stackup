@@ -14,7 +14,12 @@ public class PublishedAssessmentMcqUsageGuard implements McqUsageGuard {
     }
 
     @Override
-    public boolean isAnyUsedInPublishedAssessment(Collection<UUID> mcqIds) {
+    public boolean isUsedInAnyAssessment(UUID mcqId) {
+        return false;
+    }
+
+    @Override
+    public boolean isAnyUsedInAssessment(Collection<UUID> mcqIds) {
         return false;
     }
 }

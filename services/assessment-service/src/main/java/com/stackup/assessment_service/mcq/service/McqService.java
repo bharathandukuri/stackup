@@ -30,6 +30,7 @@ import com.stackup.assessment_service.media.service.MediaStorageService;
 import com.stackup.assessment_service.topic.model.Topic;
 import com.stackup.assessment_service.topic.repository.TopicRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -214,11 +215,8 @@ public class McqService {
             List<MultipartFile> images,
             UUID actorUserId) {
         return executeInTxWithDeadlockRetry(() -> {
-            if (mcqUsageGuard.isUsedInPublishedAssessment(id)) {
-                throw new ConflictException(
-                        ErrorCode.MCQ_IN_USE,
-                        "MCQ is used in a published assessment and cannot be edited");
-            }
+            // Canonical lock order everywhere: lock MCQ row(s) first, then stored_files rows.
+            lockSingleMcqOrThrow(id);
 
             Mcq mcq = findMcqOrThrow(id);
             if (!Objects.equals(mcq.getLockVersion(), request.lockVersion())) {
@@ -237,8 +235,8 @@ public class McqService {
                     request.options());
             Set<UUID> existingRequestedIds = markdownMediaService.extractExistingFileIds(rawFields);
 
-            // Lock both removed and retained/reused existing file rows upfront in consistent
-            // UUID order so concurrent image swaps acquire locks without deadlocking.
+            // Lock both removed and retained/reused existing file rows upfront in sorted order
+            // so concurrent image swaps acquire locks after MCQ rows without deadlocking.
             Set<UUID> prelockIds = new TreeSet<>(previousFileIds);
             prelockIds.addAll(existingRequestedIds);
             if (!prelockIds.isEmpty()) {
@@ -280,29 +278,27 @@ public class McqService {
         });
     }
 
-    @Transactional
     public McqResponse updateMcqStatus(UUID id, UpdateMcqStatusRequest request) {
-        if (request.status() != McqStatus.ARCHIVED && mcqUsageGuard.isUsedInPublishedAssessment(id)) {
-            throw new ConflictException(
-                    ErrorCode.MCQ_IN_USE,
-                    "MCQ used in a published assessment can only be archived");
-        }
+        return executeInTxWithDeadlockRetry(() -> {
+            lockSingleMcqOrThrow(id);
 
-        Mcq mcq = findMcqOrThrow(id);
-        if (!Objects.equals(mcq.getLockVersion(), request.lockVersion())) {
-            throw new ConflictException(
-                    ErrorCode.OPTIMISTIC_LOCK_CONFLICT,
-                    "MCQ was modified by another request. Please refresh and try again.");
-        }
+            Mcq mcq = findMcqOrThrow(id);
+            if (!Objects.equals(mcq.getLockVersion(), request.lockVersion())) {
+                throw new ConflictException(
+                        ErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                        "MCQ was modified by another request. Please refresh and try again.");
+            }
 
-        mcq.setStatus(request.status());
-        Mcq saved = mcqRepository.saveAndFlush(mcq);
-        Topic topic = findTopicOrThrow(saved.getTopicId());
-        return toResponse(saved, topic);
+            mcq.setStatus(request.status());
+            Mcq saved = mcqRepository.saveAndFlush(mcq);
+            Topic topic = findTopicOrThrow(saved.getTopicId());
+            return toResponse(saved, topic);
+        });
     }
 
     public McqResponse duplicateMcq(UUID id, DuplicateMcqRequest request, UUID actorUserId) {
         return executeInTxWithDeadlockRetry(() -> {
+            lockSingleMcqOrThrow(id);
             Mcq source = findMcqOrThrow(id);
             UUID targetTopicId = request != null && request.topicId() != null
                     ? request.topicId()
@@ -354,15 +350,25 @@ public class McqService {
 
     public void deleteMcq(UUID id) {
         executeInTxWithDeadlockRetry(() -> {
-            if (mcqUsageGuard.isUsedInPublishedAssessment(id)) {
+            lockSingleMcqOrThrow(id);
+            if (mcqUsageGuard.isUsedInAnyAssessment(id)) {
                 throw new ConflictException(
                         ErrorCode.MCQ_IN_USE,
-                        "MCQ is used in a published assessment and cannot be deleted");
+                        "MCQ is used in one or more assessments and cannot be deleted");
             }
             Mcq mcq = findMcqOrThrow(id);
             Set<UUID> candidateFileIds = mcqMediaRefRepository.findFileIdsByMcqId(id);
-            mcqRepository.delete(mcq);
-            mcqRepository.flush();
+            try {
+                mcqRepository.delete(mcq);
+                mcqRepository.flush();
+            } catch (DataIntegrityViolationException ex) {
+                if (isForeignKeyViolation(ex)) {
+                    throw new ConflictException(
+                            ErrorCode.MCQ_IN_USE,
+                            "MCQ is used in one or more assessments and cannot be deleted");
+                }
+                throw ex;
+            }
             if (mediaDeletionService != null && !candidateFileIds.isEmpty()) {
                 mediaDeletionService.deleteIfUnreferencedImmediately(candidateFileIds);
             }
@@ -373,15 +379,25 @@ public class McqService {
     public BulkMcqActionResponse bulkDelete(BulkMcqIdsRequest request) {
         return executeInTxWithDeadlockRetry(() -> {
             List<UUID> uniqueIds = deduplicateIds(request.ids());
+            lockAllMcqsOrThrow(uniqueIds);
             List<Mcq> mcqs = findAllMcqsOrThrow(uniqueIds);
-            if (mcqUsageGuard.isAnyUsedInPublishedAssessment(uniqueIds)) {
+            if (mcqUsageGuard.isAnyUsedInAssessment(uniqueIds)) {
                 throw new ConflictException(
                         ErrorCode.MCQ_IN_USE,
-                        "One or more selected MCQs are used in a published assessment and cannot be deleted");
+                        "One or more selected MCQs are used in assessments and cannot be deleted");
             }
             Set<UUID> candidateFileIds = mcqMediaRefRepository.findFileIdsByMcqIds(uniqueIds);
-            mcqRepository.deleteAll(mcqs);
-            mcqRepository.flush();
+            try {
+                mcqRepository.deleteAll(mcqs);
+                mcqRepository.flush();
+            } catch (DataIntegrityViolationException ex) {
+                if (isForeignKeyViolation(ex)) {
+                    throw new ConflictException(
+                            ErrorCode.MCQ_IN_USE,
+                            "One or more selected MCQs are used in assessments and cannot be deleted");
+                }
+                throw ex;
+            }
             if (mediaDeletionService != null && !candidateFileIds.isEmpty()) {
                 mediaDeletionService.deleteIfUnreferencedImmediately(candidateFileIds);
             }
@@ -389,37 +405,31 @@ public class McqService {
         });
     }
 
-    @Transactional
     public BulkMcqActionResponse bulkUpdateStatus(BulkMcqStatusRequest request) {
-        List<UUID> uniqueIds = deduplicateIds(request.ids());
-        List<Mcq> mcqs = findAllMcqsOrThrow(uniqueIds);
-        if (request.status() != McqStatus.ARCHIVED && mcqUsageGuard.isAnyUsedInPublishedAssessment(uniqueIds)) {
-            throw new ConflictException(
-                    ErrorCode.MCQ_IN_USE,
-                    "MCQs used in a published assessment can only be archived");
-        }
-        for (Mcq mcq : mcqs) {
-            mcq.setStatus(request.status());
-        }
-        mcqRepository.saveAllAndFlush(mcqs);
-        return new BulkMcqActionResponse(mcqs.size());
+        return executeInTxWithDeadlockRetry(() -> {
+            List<UUID> uniqueIds = deduplicateIds(request.ids());
+            lockAllMcqsOrThrow(uniqueIds);
+            List<Mcq> mcqs = findAllMcqsOrThrow(uniqueIds);
+            for (Mcq mcq : mcqs) {
+                mcq.setStatus(request.status());
+            }
+            mcqRepository.saveAllAndFlush(mcqs);
+            return new BulkMcqActionResponse(mcqs.size());
+        });
     }
 
-    @Transactional
     public BulkMcqActionResponse bulkUpdateTopic(BulkMcqTopicRequest request) {
-        List<UUID> uniqueIds = deduplicateIds(request.ids());
-        List<Mcq> mcqs = findAllMcqsOrThrow(uniqueIds);
-        Topic targetTopic = findTopicOrThrow(request.topicId());
-        if (mcqUsageGuard.isAnyUsedInPublishedAssessment(uniqueIds)) {
-            throw new ConflictException(
-                    ErrorCode.MCQ_IN_USE,
-                    "One or more selected MCQs are used in a published assessment and cannot be moved");
-        }
-        for (Mcq mcq : mcqs) {
-            mcq.setTopicId(targetTopic.getId());
-        }
-        mcqRepository.saveAllAndFlush(mcqs);
-        return new BulkMcqActionResponse(mcqs.size());
+        return executeInTxWithDeadlockRetry(() -> {
+            List<UUID> uniqueIds = deduplicateIds(request.ids());
+            lockAllMcqsOrThrow(uniqueIds);
+            List<Mcq> mcqs = findAllMcqsOrThrow(uniqueIds);
+            Topic targetTopic = findTopicOrThrow(request.topicId());
+            for (Mcq mcq : mcqs) {
+                mcq.setTopicId(targetTopic.getId());
+            }
+            mcqRepository.saveAllAndFlush(mcqs);
+            return new BulkMcqActionResponse(mcqs.size());
+        });
     }
 
     private List<String> collectRawFields(
@@ -495,6 +505,30 @@ public class McqService {
             throw new ResourceNotFoundException("One or more MCQs were not found");
         }
         return found;
+    }
+
+    private void lockSingleMcqOrThrow(UUID id) {
+        if (mcqRepository.lockByIdsForUpdate(List.of(id)).isEmpty()) {
+            throw new ResourceNotFoundException("MCQ not found");
+        }
+    }
+
+    private void lockAllMcqsOrThrow(List<UUID> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        if (mcqRepository.lockByIdsForUpdate(ids).size() != ids.size()) {
+            throw new ResourceNotFoundException("One or more MCQs were not found");
+        }
+    }
+
+    private static boolean isForeignKeyViolation(Throwable ex) {
+        for (Throwable current = ex; current != null; current = current.getCause()) {
+            if (current instanceof SQLException sqlEx && "23503".equals(sqlEx.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<UUID> deduplicateIds(List<UUID> ids) {
