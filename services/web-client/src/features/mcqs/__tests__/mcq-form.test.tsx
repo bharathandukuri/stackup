@@ -89,6 +89,7 @@ function pasteImage(target: HTMLElement, file: File) {
   fireEvent.paste(target, {
     clipboardData: {
       files: [file],
+      getData: () => "",
     },
   })
 }
@@ -149,12 +150,6 @@ function renderWithTheme(ui: React.ReactElement) {
 let blobCounter = 0
 
 beforeAll(() => {
-  if (
-    typeof Range !== "undefined" &&
-    typeof Range.prototype.getClientRects !== "function"
-  ) {
-    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
-  }
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: vi.fn().mockImplementation((query: string) => ({
@@ -468,7 +463,7 @@ describe("McqForm deferred media & navigation safety", () => {
       makeImageFile(`big-${idx}.png`, Math.floor(4.9 * 1024 * 1024)),
     )
     fireEvent.paste(promptTextbox, {
-      clipboardData: { files: oversizedSet },
+      clipboardData: { files: oversizedSet, getData: () => "" },
     })
 
     await waitFor(() => {

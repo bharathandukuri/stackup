@@ -46,12 +46,6 @@ function renderWithTheme(ui: React.ReactElement) {
 }
 
 beforeAll(() => {
-  if (
-    typeof Range !== "undefined" &&
-    typeof Range.prototype.getClientRects !== "function"
-  ) {
-    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
-  }
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: vi.fn().mockImplementation((query: string) => ({
@@ -111,7 +105,9 @@ describe("MarkdownEditor (CodeMirror)", () => {
 
     // Paste an image and verify preview resolves upload:// -> blob:
     const file = new File(["png"], "diagram.png", { type: "image/png" })
-    fireEvent.paste(textbox, { clipboardData: { files: [file] } })
+    fireEvent.paste(textbox, {
+      clipboardData: { files: [file], getData: () => "" },
+    })
 
     await waitFor(() => {
       expect(view.state.doc.toString()).toContain("![Diagram](upload://key-1)")
@@ -420,7 +416,9 @@ describe("MarkdownEditor (CodeMirror)", () => {
     expect(container.querySelector('[data-slot="markdown-toolbar"]')).toBeNull()
 
     const file = new File(["img"], "hidden-toolbar.png", { type: "image/png" })
-    fireEvent.paste(textbox, { clipboardData: { files: [file] } })
+    fireEvent.paste(textbox, {
+      clipboardData: { files: [file], getData: () => "" },
+    })
 
     const view = EditorView.findFromDOM(textbox)!
     await waitFor(() => {
