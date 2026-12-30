@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/bharathandukuri/stackup/compare/v0.5.1...v0.6.0) (2026-12-30)
+
+
+### Features
+
+* **web:** add assessment publishing and read-only view ([#28](https://github.com/bharathandukuri/stackup/issues/28)) ([ddded79](https://github.com/bharathandukuri/stackup/commit/ddded7901314edbecbe9b143a86edeb5a70e38a2044f16bca2963811a28d4cad))
+
 ## [0.5.1](https://github.com/bharathandukuri/stackup/compare/v0.5.0...v0.5.1) (2026-12-29)
 
 
