@@ -80,6 +80,12 @@ public class DevMailPreviewController {
                       <a href="/dev/mail/password-reset/text">Plain Text</a>
                       <form method="post" action="/dev/mail/password-reset/send"><button type="submit">Send to Mailpit</button></form>
                     </li>
+                    <li>
+                      <strong>assessment-invitation</strong>:
+                      <a href="/dev/mail/assessment-invitation">HTML</a>
+                      <a href="/dev/mail/assessment-invitation/text">Plain Text</a>
+                      <form method="post" action="/dev/mail/assessment-invitation/send"><button type="submit">Send to Mailpit</button></form>
+                    </li>
                   </ul>
                   <p style="font-size:13px;color:#64748b;">Mailpit UI: <a href="http://localhost:8025" target="_blank">http://localhost:8025</a></p>
                 </body>
@@ -136,6 +142,11 @@ public class DevMailPreviewController {
                     name,
                     baseUrl + "/reset-password?token=dev-preview-token",
                     15);
+            case "assessment-invitation" -> new EmailTemplate.AssessmentInvitationEmail(
+                    "Algorithms Assessment",
+                    45,
+                    "2026-12-31 09:00 UTC – 2026-12-31 18:00 UTC",
+                    baseUrl + "/attempts/preflight/00000000-0000-0000-0000-000000000001");
             default -> throw new ResourceNotFoundException("Unknown email template: " + template);
         };
     }

@@ -49,7 +49,8 @@ class DevMailPreviewControllerTest {
         assertThat(index.getBody())
                 .contains("/dev/mail/welcome")
                 .contains("/dev/mail/verify-email")
-                .contains("/dev/mail/password-reset");
+                .contains("/dev/mail/password-reset")
+                .contains("/dev/mail/assessment-invitation");
 
         ResponseEntity<String> html = controller.previewHtml("welcome", "Grace");
         assertThat(html.getBody())

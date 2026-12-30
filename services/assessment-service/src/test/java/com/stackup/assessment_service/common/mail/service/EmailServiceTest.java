@@ -122,4 +122,31 @@ class EmailServiceTest {
         assertThatThrownBy(() -> emailService.send("evil@example.com\r\nBcc: x@y.com", template))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void sendOnceStrictThrowsWhenDisabledOrOnSingleSmtpFailureWithoutInternalRetry() {
+        EmailTemplate template = new EmailTemplate.AssessmentInvitationEmail(
+                "Quiz 1", 30, "Open now", "https://stackup.local/attempts/preflight/1");
+
+        properties.setEnabled(false);
+        assertThatThrownBy(() -> emailService.sendOnceStrict("cand@example.com", template))
+                .isInstanceOf(MailSendException.class)
+                .hasMessageContaining("disabled");
+
+        properties.setEnabled(true);
+        RenderedEmail rendered = new RenderedEmail("Invitation: Quiz 1", "<p>Hi</p>", "Hi");
+        MimeMessage mimeMessage = new MimeMessage((Session) null);
+        when(mailSenderProvider.getIfAvailable()).thenReturn(mailSender);
+        when(templateRenderer.render(template)).thenReturn(rendered);
+        when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
+        doThrow(new MailSendException("Connection reset")).doNothing()
+                .when(mailSender).send(any(MimeMessage.class));
+
+        assertThatThrownBy(() -> emailService.sendOnceStrict("cand@example.com", template))
+                .isInstanceOf(MailSendException.class);
+        verify(mailSender, times(1)).send(mimeMessage);
+
+        emailService.sendOnceStrict("cand@example.com", template);
+        verify(mailSender, times(2)).send(mimeMessage);
+    }
 }

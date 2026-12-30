@@ -7,6 +7,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 
+import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +23,19 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     boolean existsByRole(Role role);
 
     List<User> findAllByOrderByCreatedAtDesc();
+
+    @Query("""
+            SELECT LOWER(u.email) AS email, u.role AS role
+            FROM User u
+            WHERE LOWER(u.email) IN :emails
+            """)
+    List<UserEmailRoleProjection> findEmailAndRoleByLowerEmailIn(@Param("emails") Collection<String> emails);
+
+    interface UserEmailRoleProjection {
+        String getEmail();
+
+        Role getRole();
+    }
 
     @Query("""
             SELECT new com.stackup.assessment_service.user.dto.UserStatsResponse(

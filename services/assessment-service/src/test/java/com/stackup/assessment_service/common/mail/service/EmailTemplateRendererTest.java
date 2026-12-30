@@ -63,6 +63,23 @@ class EmailTemplateRendererTest {
         assertThat(reset.textBody())
                 .contains("https://stackup.example.com/reset?t=xyz")
                 .contains("15 minutes");
+
+        RenderedEmail invite = renderer.render(
+                new EmailTemplate.AssessmentInvitationEmail(
+                        "Algorithms Round 1",
+                        45,
+                        "2026-12-31 09:00 UTC to 2026-12-31 18:00 UTC",
+                        "https://stackup.example.com/attempts/preflight/abc"));
+        assertThat(invite.subject()).isEqualTo("Invitation: Algorithms Round 1");
+        assertThat(invite.htmlBody())
+                .contains("Algorithms Round 1")
+                .contains("45")
+                .contains("https://stackup.example.com/attempts/preflight/abc")
+                .contains("View Assessment");
+        assertThat(invite.textBody())
+                .contains("Algorithms Round 1")
+                .contains("45 minutes")
+                .contains("https://stackup.example.com/attempts/preflight/abc");
     }
 
     @Test

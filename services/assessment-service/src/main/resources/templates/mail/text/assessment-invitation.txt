@@ -1,0 +1,10 @@
+You are invited to [(${assessmentTitle})] on [(${appName})].
+
+Duration: [(${durationMinutes})] minutes
+Schedule: [(${scheduleSummary})]
+
+Sign in with this email address (or register and verify this email if you are new) to open the assessment:
+[(${preflightUrl})]
+
+--
+[(${appName})] ([(${baseUrl})])
