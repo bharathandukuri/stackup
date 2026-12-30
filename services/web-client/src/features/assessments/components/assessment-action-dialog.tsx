@@ -80,8 +80,8 @@ export function AssessmentActionDialog({
       case "archive":
         return {
           title: "Archive assessment?",
-          description: `Retires "${action.assessment.title}" permanently while keeping its frozen snapshot and history intact. Archived assessments cannot be edited or unarchived.`,
-          confirmLabel: "Archive assessment",
+          description: `Archiving is permanent. "${action.assessment.title}" will be retired with its frozen snapshot and history kept, and it cannot be edited or unarchived.`,
+          confirmLabel: "Archive permanently",
           pendingLabel: "Archiving...",
           isDestructive: true,
         }

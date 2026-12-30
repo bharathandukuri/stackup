@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { GlobeIcon, PlusIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -60,18 +60,15 @@ function AdminAssessmentsPage() {
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            Filter scheduled assessments, manage publishing lifecycle, and
-            inspect frozen snapshots. Creating and editing assessments will be
-            enabled in the next step.
+            Create assessment drafts, manage schedules, and oversee publishing
+            lifecycle.
           </p>
         </div>
 
         <Button
-          type="button"
           size="sm"
-          disabled
-          title="Assessment editor will be enabled in the next step"
           className="gap-1.5 rounded-xl"
+          render={<Link to="/admin/assessments/new" />}
         >
           <PlusIcon className="size-4" />
           New Assessment
@@ -81,6 +78,12 @@ function AdminAssessmentsPage() {
       <AssessmentListPanel
         searchParams={urlSearch}
         onSearchPatch={applySearchPatch}
+        onOpenAssessment={(assessmentId) =>
+          void navigate({
+            to: "/admin/assessments/$assessmentId",
+            params: { assessmentId },
+          })
+        }
         onTotalElementsChange={setTotalElements}
       />
     </div>

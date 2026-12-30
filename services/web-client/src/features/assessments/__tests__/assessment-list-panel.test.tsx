@@ -453,7 +453,7 @@ describe("AssessmentListPanel", () => {
     )
     fireEvent.click(screen.getByRole("menuitem", { name: /^Archive$/i }))
     expect(screen.getByText("Archive assessment?")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: /^Archive assessment$/i }))
+    fireEvent.click(screen.getByRole("button", { name: /^Archive permanently$/i }))
 
     await waitFor(() => {
       expect(mockArchiveAssessment).toHaveBeenCalledWith({

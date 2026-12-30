@@ -70,6 +70,37 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0")
 }
 
+export function dateStringToLocalDate(
+  dateStr: string | null | undefined,
+): Date | undefined {
+  if (!dateStr) {
+    return undefined
+  }
+  const match = DATE_RE.exec(dateStr.trim())
+  if (!match) {
+    return undefined
+  }
+  const year = Number.parseInt(match[1], 10)
+  const month = Number.parseInt(match[2], 10)
+  const day = Number.parseInt(match[3], 10)
+  const date = new Date(year, month - 1, day)
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return undefined
+  }
+  return date
+}
+
+export function localDateToDateString(date: Date | undefined): string | null {
+  if (!date || Number.isNaN(date.getTime())) {
+    return null
+  }
+  return `${String(date.getFullYear()).padStart(4, "0")}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+}
+
 /**
  * Converts a calendar date ("YYYY-MM-DD") and time ("HH:mm") interpreted in the
  * given IANA `timeZone` into a UTC ISO-8601 timestamp string.

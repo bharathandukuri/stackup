@@ -96,6 +96,12 @@ function getAdminSectionLabel(pathname: string) {
   if (SECTION_LABELS[pathname]) {
     return SECTION_LABELS[pathname]
   }
+  if (pathname.startsWith("/admin/assessments/new")) {
+    return "New Assessment"
+  }
+  if (pathname.startsWith("/admin/assessments/")) {
+    return "Assessment"
+  }
   if (pathname.startsWith("/admin/assessments")) {
     return "Assessments"
   }
