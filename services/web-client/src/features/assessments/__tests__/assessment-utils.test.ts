@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { assessmentFormSchema } from "@/features/assessments/schemas/assessment-schemas"
 import {
   evaluatePublishReadiness,
+  formatInTimeZone,
   isoToZonedParts,
   zonedDateTimeToIso,
 } from "@/features/assessments/utils/assessment-schedule"
@@ -48,6 +49,7 @@ describe("assessment-schedule time zone conversions and readiness", () => {
     // Asia/Kolkata is UTC+05:30 -> 09:30 IST = 04:00 UTC
     const istIso = zonedDateTimeToIso("2026-06-15", "09:30", "Asia/Kolkata")
     expect(istIso).toBe("2026-06-15T04:00:00.000Z")
+    expect(formatInTimeZone(istIso, "Asia/Kolkata")).toContain("2026")
     expect(isoToZonedParts(istIso, "Asia/Kolkata")).toEqual({
       date: "2026-06-15",
       time: "09:30",

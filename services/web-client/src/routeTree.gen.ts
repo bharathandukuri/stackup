@@ -21,6 +21,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
+import { Route as AdminAssessmentsIndexRouteImport } from './routes/admin/assessments/index'
 import { Route as AdminMcqsIndexRouteImport } from './routes/admin/mcqs/index'
 import { Route as AdminMcqsNewRouteImport } from './routes/admin/mcqs/new'
 import { Route as AdminMcqsMcqIdEditRouteImport } from './routes/admin/mcqs/$mcqId.edit'
@@ -85,6 +86,11 @@ const AdminUsersRoute = AdminUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminAssessmentsIndexRoute = AdminAssessmentsIndexRouteImport.update({
+  id: '/assessments/',
+  path: '/assessments/',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminMcqsIndexRoute = AdminMcqsIndexRouteImport.update({
   id: '/mcqs/',
   path: '/mcqs/',
@@ -115,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AdminUsersRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/admin/assessments/': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs/': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
 }
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AdminUsersRoute
   '/admin': typeof AdminIndexRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/admin/assessments': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
 }
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/admin/users': typeof AdminUsersRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/admin/assessments/': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs/': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
 }
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin/'
     | '/admin/mcqs/new'
+    | '/admin/assessments/'
     | '/admin/mcqs/'
     | '/admin/mcqs/$mcqId/edit'
   fileRoutesByTo: FileRoutesByTo
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin'
     | '/admin/mcqs/new'
+    | '/admin/assessments'
     | '/admin/mcqs'
     | '/admin/mcqs/$mcqId/edit'
   id:
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin/'
     | '/admin/mcqs/new'
+    | '/admin/assessments/'
     | '/admin/mcqs/'
     | '/admin/mcqs/$mcqId/edit'
   fileRoutesById: FileRoutesById
@@ -304,6 +316,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminUsersRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/assessments/': {
+      id: '/admin/assessments/'
+      path: '/assessments'
+      fullPath: '/admin/assessments/'
+      preLoaderRoute: typeof AdminAssessmentsIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/mcqs/': {
       id: '/admin/mcqs/'
       path: '/mcqs'
@@ -332,6 +351,7 @@ interface AdminRouteChildren {
   AdminUsersRoute: typeof AdminUsersRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminMcqsNewRoute: typeof AdminMcqsNewRoute
+  AdminAssessmentsIndexRoute: typeof AdminAssessmentsIndexRoute
   AdminMcqsIndexRoute: typeof AdminMcqsIndexRoute
   AdminMcqsMcqIdEditRoute: typeof AdminMcqsMcqIdEditRoute
 }
@@ -340,6 +360,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminUsersRoute: AdminUsersRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminMcqsNewRoute: AdminMcqsNewRoute,
+  AdminAssessmentsIndexRoute: AdminAssessmentsIndexRoute,
   AdminMcqsIndexRoute: AdminMcqsIndexRoute,
   AdminMcqsMcqIdEditRoute: AdminMcqsMcqIdEditRoute,
 }

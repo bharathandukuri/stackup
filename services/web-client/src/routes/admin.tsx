@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router"
 import {
   ChevronsUpDownIcon,
+  ClipboardListIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
@@ -78,16 +79,25 @@ const ADMIN_NAV_ITEMS = [
     to: "/admin/mcqs" as const,
     icon: ListChecksIcon,
   },
+  {
+    title: "Assessments",
+    to: "/admin/assessments" as const,
+    icon: ClipboardListIcon,
+  },
 ] as const
 
 const SECTION_LABELS: Record<string, string> = {
   "/admin/users": "Users",
   "/admin/mcqs": "MCQs",
+  "/admin/assessments": "Assessments",
 }
 
 function getAdminSectionLabel(pathname: string) {
   if (SECTION_LABELS[pathname]) {
     return SECTION_LABELS[pathname]
+  }
+  if (pathname.startsWith("/admin/assessments")) {
+    return "Assessments"
   }
   if (pathname.startsWith("/admin/mcqs/new")) {
     return "New MCQ"
