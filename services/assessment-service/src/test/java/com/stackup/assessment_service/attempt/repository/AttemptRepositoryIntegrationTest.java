@@ -7,6 +7,7 @@ import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSnapshotRepository;
 import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
 import com.stackup.assessment_service.assessment.service.AssessmentAttemptGuard;
+import com.stackup.assessment_service.attempt.dto.AdminAttemptFilterStatus;
 import com.stackup.assessment_service.attempt.model.AnswerGradingStatus;
 import com.stackup.assessment_service.attempt.model.Attempt;
 import com.stackup.assessment_service.attempt.model.AttemptAnswer;
@@ -56,6 +57,9 @@ class AttemptRepositoryIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private AttemptAnswerRepository attemptAnswerRepository;
+
+    @Autowired
+    private com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepository invitationRepository;
 
     @Autowired
     private AssessmentAttemptGuard attemptGuard;
@@ -290,7 +294,12 @@ class AttemptRepositoryIntegrationTest extends AbstractIntegrationTest {
         User u1 = saveCandidate("alpha_100%@example.com");
         User u2 = saveCandidate("alphaX100Y@example.com");
         User u3 = saveCandidate("beta@example.com");
+        User u4 = saveCandidate("notstarted@example.com");
         Assessment assessment = savePublishedAssessment("Admin Page Quiz");
+
+        // Invite u4 (registered) and an unregistered email -> both should appear as NOT_STARTED
+        saveSentInvitation(assessment.getId(), u4.getEmail());
+        saveSentInvitation(assessment.getId(), "external-invite@example.com");
 
         Attempt a1 = newAttempt(assessment.getId(), u1, 1, AttemptStatus.IN_PROGRESS);
         attemptRepository.saveAndFlush(a1);
@@ -310,22 +319,53 @@ class AttemptRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertThat(literalPage.getTotalElements()).isEqualTo(1);
         assertThat(literalPage.getContent().getFirst().candidateEmail()).isEqualTo("alpha_100%@example.com");
 
-        // Status filter
+        // Status filter: NOT_STARTED
+        var notStartedPage = attemptRepository.findAdminAttemptsPage(
+                assessment.getId(), AdminAttemptFilterStatus.NOT_STARTED, null, PageRequest.of(0, 10));
+        assertThat(notStartedPage.getTotalElements()).isEqualTo(2);
+        assertThat(notStartedPage.getContent())
+                .anySatisfy(row -> {
+                    assertThat(row.candidateEmail()).isEqualTo("notstarted@example.com");
+                    assertThat(row.candidateName()).isEqualTo("Candidate");
+                    assertThat(row.attemptId()).isNull();
+                })
+                .anySatisfy(row -> {
+                    assertThat(row.candidateEmail()).isEqualTo("external-invite@example.com");
+                    assertThat(row.candidateName()).isNull();
+                });
+
+        // Status filter: SUBMITTED
         var submittedPage = attemptRepository.findAdminAttemptsPage(
-                assessment.getId(), AttemptStatus.SUBMITTED, null, PageRequest.of(0, 10));
+                assessment.getId(), AdminAttemptFilterStatus.SUBMITTED, null, PageRequest.of(0, 10));
         assertThat(submittedPage.getTotalElements()).isEqualTo(1);
         assertThat(submittedPage.getContent().getFirst().attemptId()).isEqualTo(a2.getId());
 
-        // Pagination
+        // Counts include NOT_STARTED + attempt statuses
+        var counts = attemptRepository.findAdminAttemptCounts(assessment.getId());
+        assertThat(counts.notStartedCount()).isEqualTo(2);
+        assertThat(counts.inProgressCount()).isEqualTo(2);
+        assertThat(counts.submittedCount()).isEqualTo(1);
+
+        // Pagination across combined 5 rows
         var page0 = attemptRepository.findAdminAttemptsPage(
-                assessment.getId(), null, null, PageRequest.of(0, 2));
+                assessment.getId(), null, null, PageRequest.of(0, 3));
         var page1 = attemptRepository.findAdminAttemptsPage(
-                assessment.getId(), null, null, PageRequest.of(1, 2));
-        assertThat(page0.getTotalElements()).isEqualTo(3);
-        assertThat(page0.getContent()).hasSize(2);
+                assessment.getId(), null, null, PageRequest.of(1, 3));
+        assertThat(page0.getTotalElements()).isEqualTo(5);
+        assertThat(page0.getContent()).hasSize(3);
         assertThat(page0.hasNext()).isTrue();
-        assertThat(page1.getContent()).hasSize(1);
+        assertThat(page1.getContent()).hasSize(2);
         assertThat(page1.hasNext()).isFalse();
+    }
+
+    private void saveSentInvitation(UUID assessmentId, String email) {
+        var inv = new com.stackup.assessment_service.attempt.model.AssessmentInvitation();
+        inv.setAssessmentId(assessmentId);
+        inv.setEmail(email);
+        inv.setInvitedAt(Instant.now());
+        inv.setDeliveryStatus(com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus.SENT);
+        inv.setLastSentAt(Instant.now());
+        invitationRepository.saveAndFlush(inv);
     }
 
     private UUID saveTopic(String name) {

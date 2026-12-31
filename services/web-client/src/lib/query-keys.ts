@@ -29,6 +29,12 @@ export const queryKeys = {
       ["assessments", "detail", id, "invitations"] as const,
     invitations: (id: string, params: Record<string, unknown>) =>
       ["assessments", "detail", id, "invitations", params] as const,
+    attemptsRoot: (id: string) =>
+      ["assessments", "detail", id, "attempts"] as const,
+    attempts: (id: string, params: Record<string, unknown>) =>
+      ["assessments", "detail", id, "attempts", params] as const,
+    attemptDetail: (id: string, attemptId: string) =>
+      ["assessments", "detail", id, "attempts", attemptId] as const,
   },
   attempts: {
     root: ["attempts"] as const,

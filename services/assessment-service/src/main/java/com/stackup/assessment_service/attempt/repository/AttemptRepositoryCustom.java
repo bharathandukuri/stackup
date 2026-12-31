@@ -1,6 +1,6 @@
 package com.stackup.assessment_service.attempt.repository;
 
-import com.stackup.assessment_service.attempt.model.AttemptStatus;
+import com.stackup.assessment_service.attempt.dto.AdminAttemptFilterStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -15,17 +15,25 @@ public interface AttemptRepositoryCustom {
 
     Page<AdminAttemptSummaryRow> findAdminAttemptsPage(
             UUID assessmentId,
-            AttemptStatus status,
+            AdminAttemptFilterStatus status,
             String search,
             Pageable pageable);
+
+    List<AdminAttemptSummaryRow> findAdminAttemptsForExport(
+            UUID assessmentId,
+            AdminAttemptFilterStatus status,
+            String search);
+
+    AdminAttemptCounts findAdminAttemptCounts(UUID assessmentId);
 
     record AdminAttemptSummaryRow(
             UUID attemptId,
             UUID assessmentId,
             UUID userId,
             String candidateEmail,
-            int attemptNumber,
-            AttemptStatus status,
+            String candidateName,
+            Integer attemptNumber,
+            AdminAttemptFilterStatus status,
             Instant startedAt,
             Instant deadlineAt,
             Instant submittedAt,
@@ -37,5 +45,15 @@ public interface AttemptRepositoryCustom {
             UUID resetBy,
             BigDecimal score,
             BigDecimal maxScore) {
+    }
+
+    record AdminAttemptCounts(
+            long notStartedCount,
+            long inProgressCount,
+            long submittedCount,
+            long expiredCount,
+            long stoppedCount,
+            long terminatedCount,
+            long resetCount) {
     }
 }

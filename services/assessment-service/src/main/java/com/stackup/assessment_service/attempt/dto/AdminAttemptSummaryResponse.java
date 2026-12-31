@@ -1,7 +1,5 @@
 package com.stackup.assessment_service.attempt.dto;
 
-import com.stackup.assessment_service.attempt.model.AttemptStatus;
-
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -11,8 +9,9 @@ public record AdminAttemptSummaryResponse(
         UUID assessmentId,
         UUID userId,
         String candidateEmail,
-        int attemptNumber,
-        AttemptStatus status,
+        String candidateName,
+        Integer attemptNumber,
+        AdminAttemptFilterStatus status,
         Instant startedAt,
         Instant deadlineAt,
         Instant submittedAt,

@@ -20,6 +20,7 @@ public record AssessmentResponse(
         Instant endsAt,
         Instant publishedAt,
         Instant archivedAt,
+        Instant stoppedAt,
         long lockVersion,
         boolean hasUnpublishedQuestions,
         long activeInvitationCount,

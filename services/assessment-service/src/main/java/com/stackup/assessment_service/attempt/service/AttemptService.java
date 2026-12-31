@@ -6,6 +6,7 @@ import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSnapshotRepository;
 import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
 import com.stackup.assessment_service.attempt.dto.AdminAttemptActionResult;
+import com.stackup.assessment_service.attempt.dto.AdminAttemptFilterStatus;
 import com.stackup.assessment_service.attempt.dto.AdminAttemptPageResponse;
 import com.stackup.assessment_service.attempt.dto.AdminAttemptSummaryResponse;
 import com.stackup.assessment_service.attempt.dto.AttemptSessionResponse;
@@ -593,6 +594,11 @@ public class AttemptService {
                         ErrorCode.ASSESSMENT_STOPPED,
                         "Cannot reset an attempt on a stopped assessment");
             }
+            if (assessment.getEndsAt() != null && !clock.instant().isBefore(assessment.getEndsAt())) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_NOT_LIVE,
+                        "Cannot reset an attempt after the assessment window has ended");
+            }
 
             Attempt attempt = attemptRepository.findByIdForUpdate(attemptId)
                     .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
@@ -622,7 +628,7 @@ public class AttemptService {
             UUID assessmentId,
             int page,
             int size,
-            AttemptStatus status,
+            AdminAttemptFilterStatus status,
             String search) {
         if (!assessmentRepository.existsById(assessmentId)) {
             throw new ResourceNotFoundException("Assessment not found");
@@ -634,12 +640,15 @@ public class AttemptService {
                 status,
                 search,
                 PageRequest.of(safePage, safeSize));
+        AttemptRepository.AdminAttemptCounts counts = attemptRepository.findAdminAttemptCounts(assessmentId);
+
         List<AdminAttemptSummaryResponse> items = result.getContent().stream()
                 .map(row -> new AdminAttemptSummaryResponse(
                         row.attemptId(),
                         row.assessmentId(),
                         row.userId(),
                         row.candidateEmail(),
+                        row.candidateName(),
                         row.attemptNumber(),
                         row.status(),
                         row.startedAt(),
@@ -661,7 +670,54 @@ public class AttemptService {
                 result.getTotalElements(),
                 result.getTotalPages(),
                 result.hasNext(),
-                result.hasPrevious());
+                result.hasPrevious(),
+                counts.notStartedCount(),
+                counts.inProgressCount(),
+                counts.submittedCount(),
+                counts.expiredCount(),
+                counts.stoppedCount(),
+                counts.terminatedCount(),
+                counts.resetCount());
+    }
+
+    public byte[] exportAssessmentAttemptsCsv(
+            UUID assessmentId,
+            AdminAttemptFilterStatus status,
+            String search) {
+        if (!assessmentRepository.existsById(assessmentId)) {
+            throw new ResourceNotFoundException("Assessment not found");
+        }
+        List<AttemptRepository.AdminAttemptSummaryRow> rows =
+                attemptRepository.findAdminAttemptsForExport(assessmentId, status, search);
+
+        StringBuilder csv = new StringBuilder();
+        csv.append("Candidate Email,Candidate Name,Attempt #,Status,Score,Max Score,Started At,Submitted At,Finalized At,Termination Reason\n");
+        for (AttemptRepository.AdminAttemptSummaryRow row : rows) {
+            csv.append(csvCell(row.candidateEmail())).append(',')
+                    .append(csvCell(row.candidateName())).append(',')
+                    .append(csvCell(row.attemptNumber() != null ? row.attemptNumber().toString() : "")).append(',')
+                    .append(csvCell(row.status().name())).append(',')
+                    .append(csvCell(row.score() != null ? row.score().toPlainString() : "")).append(',')
+                    .append(csvCell(row.maxScore() != null ? row.maxScore().toPlainString() : "")).append(',')
+                    .append(csvCell(row.startedAt() != null ? row.startedAt().toString() : "")).append(',')
+                    .append(csvCell(row.submittedAt() != null ? row.submittedAt().toString() : "")).append(',')
+                    .append(csvCell(row.finalizedAt() != null ? row.finalizedAt().toString() : "")).append(',')
+                    .append(csvCell(row.terminationReason()))
+                    .append('\n');
+        }
+        return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String csvCell(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String value = raw;
+        char first = value.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+            value = "'" + value;
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
     }
 
     public boolean expireAttemptIfPastGrace(UUID attemptId) {
