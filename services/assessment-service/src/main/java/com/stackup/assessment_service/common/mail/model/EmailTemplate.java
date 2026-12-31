@@ -10,7 +10,8 @@ import java.util.Map;
 public sealed interface EmailTemplate
         permits EmailTemplate.WelcomeEmail,
                 EmailTemplate.VerifyEmail,
-                EmailTemplate.PasswordResetEmail {
+                EmailTemplate.PasswordResetEmail,
+                EmailTemplate.AssessmentInvitationEmail {
 
     String templateKey();
 
@@ -100,6 +101,39 @@ public sealed interface EmailTemplate
                     "fullName", fullName.trim(),
                     "resetUrl", resetUrl.trim(),
                     "expiresInMinutes", expiresInMinutes);
+        }
+    }
+
+    record AssessmentInvitationEmail(
+            String assessmentTitle,
+            int durationMinutes,
+            String scheduleSummary,
+            String preflightUrl) implements EmailTemplate {
+
+        public AssessmentInvitationEmail {
+            Assert.hasText(assessmentTitle, "assessmentTitle must not be blank");
+            Assert.isTrue(durationMinutes > 0, "durationMinutes must be positive");
+            Assert.hasText(scheduleSummary, "scheduleSummary must not be blank");
+            Assert.hasText(preflightUrl, "preflightUrl must not be blank");
+        }
+
+        @Override
+        public String templateKey() {
+            return "assessment-invitation";
+        }
+
+        @Override
+        public String subject() {
+            return "Invitation: " + assessmentTitle.trim();
+        }
+
+        @Override
+        public Map<String, Object> variables() {
+            return Map.of(
+                    "assessmentTitle", assessmentTitle.trim(),
+                    "durationMinutes", durationMinutes,
+                    "scheduleSummary", scheduleSummary.trim(),
+                    "preflightUrl", preflightUrl.trim());
         }
     }
 }

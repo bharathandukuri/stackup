@@ -606,6 +606,24 @@ export function AssessmentForm({
         </div>
       </div>
 
+      {mode === "edit" && (initialAssessment?.activeInvitationCount ?? 0) > 0 && (
+        <Alert className="rounded-2xl border-amber-500/45 bg-amber-500/8">
+          <InfoIcon className="text-amber-600 dark:text-amber-400" />
+          <AlertTitle>
+            {initialAssessment?.activeInvitationCount} active{" "}
+            {initialAssessment?.activeInvitationCount === 1
+              ? "invitation"
+              : "invitations"}{" "}
+            retained in draft
+          </AlertTitle>
+          <AlertDescription>
+            Candidates cannot see or open this assessment while it is in draft,
+            and any queued emails were marked not sent. After republishing,
+            remember to resend invitations from the assessment view.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {partialSaveNote && (
         <Alert className="rounded-2xl border-primary/40 bg-primary/5">
           <InfoIcon className="text-primary" />

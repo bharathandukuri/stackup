@@ -433,6 +433,7 @@ class AssessmentControllerTest {
                 null,
                 0L,
                 false,
+                0L,
                 BigDecimal.ONE,
                 List.of(new AssessmentQuestionResponse(
                         UUID.randomUUID(),

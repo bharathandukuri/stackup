@@ -74,6 +74,7 @@ public class SecurityConfig {
                         auth.requestMatchers("/dev/mail/**").permitAll();
                     }
                     auth.requestMatchers("/users/**", "/topics/**", "/mcqs/**", "/assessments/**").hasRole("ADMIN");
+                    auth.requestMatchers("/attempts/**").hasAnyRole("CANDIDATE", "CREATOR");
                     auth.anyRequest().authenticated();
                 })
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

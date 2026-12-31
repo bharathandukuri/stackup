@@ -429,4 +429,27 @@ describe("AssessmentReadonlyView & Lifecycle Refresh", () => {
     expect(getSpy).toHaveBeenCalled()
     expect(listSpy).toHaveBeenCalled()
   })
+
+  it("warns before unpublishing when active invitations exist", () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const withInvites: AssessmentDetail = {
+      ...PUBLISHED_SAMPLE,
+      activeInvitationCount: 3,
+    }
+
+    renderWithProviders(
+      <AssessmentReadonlyView assessment={withInvites} />,
+      client,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /^Unpublish$/i }))
+    expect(screen.getByText("Invitations will require resend")).toBeTruthy()
+    expect(
+      screen.getByText(
+        /remember to resend invitations after republishing\./i,
+      ),
+    ).toBeTruthy()
+  })
 })

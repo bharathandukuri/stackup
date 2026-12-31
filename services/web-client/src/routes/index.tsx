@@ -466,12 +466,32 @@ function DashboardPage() {
 
           {!isAdmin && !isCreator && (
             <>
-              <RoleFeatureCard
-                badge="Planned"
-                title="Assigned Assessments"
-                description="Launch active technical evaluations and timed coding or MCQ rounds."
-                icon={<ClipboardCheckIcon className="size-4 text-primary" />}
-              />
+              <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="flex items-center gap-2 text-base font-medium">
+                      <ClipboardCheckIcon className="size-4 text-primary" />
+                      Assigned Assessments
+                    </CardTitle>
+                    <Badge variant="secondary">Active</Badge>
+                  </div>
+                  <CardDescription>
+                    Launch active technical evaluations and timed MCQ rounds.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-1.5 rounded-xl"
+                    nativeButton={false}
+                    render={<Link to="/attempts" />}
+                  >
+                    View Invited Assessments
+                    <ArrowRightIcon className="size-3.5" />
+                  </Button>
+                </CardContent>
+              </Card>
               <RoleFeatureCard
                 badge="Planned"
                 title="Practice Challenges"

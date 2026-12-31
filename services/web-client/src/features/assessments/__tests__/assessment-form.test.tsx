@@ -880,4 +880,24 @@ describe("AssessmentForm", () => {
       ).toBeTruthy()
     })
   })
+
+  it("warns in draft edit mode when retained active invitations must be resent after republishing", () => {
+    const draftWithInvites = makeDraftDetail({
+      activeInvitationCount: 2,
+      questions: [],
+    })
+
+    renderWithTheme(
+      <AssessmentForm mode="edit" initialAssessment={draftWithInvites} />,
+    )
+
+    expect(
+      screen.getByText("2 active invitations retained in draft"),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        /After republishing, remember to resend invitations from the assessment view\./i,
+      ),
+    ).toBeTruthy()
+  })
 })

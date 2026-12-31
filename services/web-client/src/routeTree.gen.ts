@@ -21,11 +21,15 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
+import { Route as AttemptsIndexRouteImport } from './routes/attempts/index'
+import { Route as AttemptsAttemptIdRouteImport } from './routes/attempts/$attemptId'
 import { Route as AdminAssessmentsIndexRouteImport } from './routes/admin/assessments/index'
 import { Route as AdminAssessmentsAssessmentIdRouteImport } from './routes/admin/assessments/$assessmentId'
 import { Route as AdminAssessmentsNewRouteImport } from './routes/admin/assessments/new'
 import { Route as AdminMcqsIndexRouteImport } from './routes/admin/mcqs/index'
 import { Route as AdminMcqsNewRouteImport } from './routes/admin/mcqs/new'
+import { Route as AttemptsAttemptIdReviewRouteImport } from './routes/attempts/$attemptId.review'
+import { Route as AttemptsPreflightAssessmentIdRouteImport } from './routes/attempts/preflight.$assessmentId'
 import { Route as AdminMcqsMcqIdEditRouteImport } from './routes/admin/mcqs/$mcqId.edit'
 
 const IndexRoute = IndexRouteImport.update({
@@ -88,6 +92,16 @@ const AdminUsersRoute = AdminUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AdminRoute,
 } as any)
+const AttemptsIndexRoute = AttemptsIndexRouteImport.update({
+  id: '/attempts/',
+  path: '/attempts/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AttemptsAttemptIdRoute = AttemptsAttemptIdRouteImport.update({
+  id: '/attempts/$attemptId',
+  path: '/attempts/$attemptId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminAssessmentsIndexRoute = AdminAssessmentsIndexRouteImport.update({
   id: '/assessments/',
   path: '/assessments/',
@@ -114,6 +128,17 @@ const AdminMcqsNewRoute = AdminMcqsNewRouteImport.update({
   path: '/mcqs/new',
   getParentRoute: () => AdminRoute,
 } as any)
+const AttemptsAttemptIdReviewRoute = AttemptsAttemptIdReviewRouteImport.update({
+  id: '/review',
+  path: '/review',
+  getParentRoute: () => AttemptsAttemptIdRoute,
+} as any)
+const AttemptsPreflightAssessmentIdRoute =
+  AttemptsPreflightAssessmentIdRouteImport.update({
+    id: '/attempts/preflight/$assessmentId',
+    path: '/attempts/preflight/$assessmentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AdminMcqsMcqIdEditRoute = AdminMcqsMcqIdEditRouteImport.update({
   id: '/mcqs/$mcqId/edit',
   path: '/mcqs/$mcqId/edit',
@@ -132,10 +157,14 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin/users': typeof AdminUsersRoute
+  '/attempts/$attemptId': typeof AttemptsAttemptIdRouteWithChildren
   '/admin/': typeof AdminIndexRoute
+  '/attempts/': typeof AttemptsIndexRoute
   '/admin/assessments/$assessmentId': typeof AdminAssessmentsAssessmentIdRoute
   '/admin/assessments/new': typeof AdminAssessmentsNewRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/attempts/$attemptId/review': typeof AttemptsAttemptIdReviewRoute
+  '/attempts/preflight/$assessmentId': typeof AttemptsPreflightAssessmentIdRoute
   '/admin/assessments/': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs/': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
@@ -151,10 +180,14 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin/users': typeof AdminUsersRoute
+  '/attempts/$attemptId': typeof AttemptsAttemptIdRouteWithChildren
   '/admin': typeof AdminIndexRoute
+  '/attempts': typeof AttemptsIndexRoute
   '/admin/assessments/$assessmentId': typeof AdminAssessmentsAssessmentIdRoute
   '/admin/assessments/new': typeof AdminAssessmentsNewRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/attempts/$attemptId/review': typeof AttemptsAttemptIdReviewRoute
+  '/attempts/preflight/$assessmentId': typeof AttemptsPreflightAssessmentIdRoute
   '/admin/assessments': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
@@ -172,10 +205,14 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin/users': typeof AdminUsersRoute
+  '/attempts/$attemptId': typeof AttemptsAttemptIdRouteWithChildren
   '/admin/': typeof AdminIndexRoute
+  '/attempts/': typeof AttemptsIndexRoute
   '/admin/assessments/$assessmentId': typeof AdminAssessmentsAssessmentIdRoute
   '/admin/assessments/new': typeof AdminAssessmentsNewRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/attempts/$attemptId/review': typeof AttemptsAttemptIdReviewRoute
+  '/attempts/preflight/$assessmentId': typeof AttemptsPreflightAssessmentIdRoute
   '/admin/assessments/': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs/': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
@@ -194,10 +231,14 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/admin/users'
+    | '/attempts/$attemptId'
     | '/admin/'
+    | '/attempts/'
     | '/admin/assessments/$assessmentId'
     | '/admin/assessments/new'
     | '/admin/mcqs/new'
+    | '/attempts/$attemptId/review'
+    | '/attempts/preflight/$assessmentId'
     | '/admin/assessments/'
     | '/admin/mcqs/'
     | '/admin/mcqs/$mcqId/edit'
@@ -213,10 +254,14 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/admin/users'
+    | '/attempts/$attemptId'
     | '/admin'
+    | '/attempts'
     | '/admin/assessments/$assessmentId'
     | '/admin/assessments/new'
     | '/admin/mcqs/new'
+    | '/attempts/$attemptId/review'
+    | '/attempts/preflight/$assessmentId'
     | '/admin/assessments'
     | '/admin/mcqs'
     | '/admin/mcqs/$mcqId/edit'
@@ -233,10 +278,14 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/admin/users'
+    | '/attempts/$attemptId'
     | '/admin/'
+    | '/attempts/'
     | '/admin/assessments/$assessmentId'
     | '/admin/assessments/new'
     | '/admin/mcqs/new'
+    | '/attempts/$attemptId/review'
+    | '/attempts/preflight/$assessmentId'
     | '/admin/assessments/'
     | '/admin/mcqs/'
     | '/admin/mcqs/$mcqId/edit'
@@ -253,6 +302,9 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermsRoute: typeof TermsRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  AttemptsAttemptIdRoute: typeof AttemptsAttemptIdRouteWithChildren
+  AttemptsIndexRoute: typeof AttemptsIndexRoute
+  AttemptsPreflightAssessmentIdRoute: typeof AttemptsPreflightAssessmentIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -341,6 +393,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminUsersRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/attempts/': {
+      id: '/attempts/'
+      path: '/attempts'
+      fullPath: '/attempts/'
+      preLoaderRoute: typeof AttemptsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/attempts/$attemptId': {
+      id: '/attempts/$attemptId'
+      path: '/attempts/$attemptId'
+      fullPath: '/attempts/$attemptId'
+      preLoaderRoute: typeof AttemptsAttemptIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/assessments/': {
       id: '/admin/assessments/'
       path: '/assessments'
@@ -376,6 +442,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMcqsNewRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/attempts/$attemptId/review': {
+      id: '/attempts/$attemptId/review'
+      path: '/review'
+      fullPath: '/attempts/$attemptId/review'
+      preLoaderRoute: typeof AttemptsAttemptIdReviewRouteImport
+      parentRoute: typeof AttemptsAttemptIdRoute
+    }
+    '/attempts/preflight/$assessmentId': {
+      id: '/attempts/preflight/$assessmentId'
+      path: '/attempts/preflight/$assessmentId'
+      fullPath: '/attempts/preflight/$assessmentId'
+      preLoaderRoute: typeof AttemptsPreflightAssessmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/mcqs/$mcqId/edit': {
       id: '/admin/mcqs/$mcqId/edit'
       path: '/mcqs/$mcqId/edit'
@@ -410,6 +490,17 @@ const AdminRouteChildren: AdminRouteChildren = {
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
+interface AttemptsAttemptIdRouteChildren {
+  AttemptsAttemptIdReviewRoute: typeof AttemptsAttemptIdReviewRoute
+}
+
+const AttemptsAttemptIdRouteChildren: AttemptsAttemptIdRouteChildren = {
+  AttemptsAttemptIdReviewRoute: AttemptsAttemptIdReviewRoute,
+}
+
+const AttemptsAttemptIdRouteWithChildren =
+  AttemptsAttemptIdRoute._addFileChildren(AttemptsAttemptIdRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
@@ -421,6 +512,9 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   TermsRoute: TermsRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  AttemptsAttemptIdRoute: AttemptsAttemptIdRouteWithChildren,
+  AttemptsIndexRoute: AttemptsIndexRoute,
+  AttemptsPreflightAssessmentIdRoute: AttemptsPreflightAssessmentIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -18,6 +18,14 @@ export const API_ERROR_CODES = {
   ASSESSMENT_NOT_EDITABLE: "ASSESSMENT_NOT_EDITABLE",
   ASSESSMENT_INVALID_STATE: "ASSESSMENT_INVALID_STATE",
   ASSESSMENT_IN_USE: "ASSESSMENT_IN_USE",
+  ASSESSMENT_STOPPED: "ASSESSMENT_STOPPED",
+  ASSESSMENT_NOT_LIVE: "ASSESSMENT_NOT_LIVE",
+  INVITATION_IN_USE: "INVITATION_IN_USE",
+  ATTEMPT_SESSION_TAKEN_OVER: "ATTEMPT_SESSION_TAKEN_OVER",
+  ATTEMPT_STALE_WRITE: "ATTEMPT_STALE_WRITE",
+  ATTEMPT_EXPIRED: "ATTEMPT_EXPIRED",
+  ATTEMPT_ALREADY_FINALIZED: "ATTEMPT_ALREADY_FINALIZED",
+  ATTEMPT_TERMINATED: "ATTEMPT_TERMINATED",
   OPTIMISTIC_LOCK_CONFLICT: "OPTIMISTIC_LOCK_CONFLICT",
   BAD_REQUEST: "BAD_REQUEST",
   CAPTCHA_FAILED: "CAPTCHA_FAILED",
@@ -87,6 +95,22 @@ function getFallbackMessageForCode(
       return "This action is not valid for the assessment's current status."
     case API_ERROR_CODES.ASSESSMENT_IN_USE:
       return "This assessment already has candidate attempts and cannot be modified."
+    case API_ERROR_CODES.ASSESSMENT_STOPPED:
+      return "This assessment has been stopped by an administrator."
+    case API_ERROR_CODES.ASSESSMENT_NOT_LIVE:
+      return "This assessment is not currently live."
+    case API_ERROR_CODES.INVITATION_IN_USE:
+      return "Cannot revoke an invitation after the candidate has started an attempt."
+    case API_ERROR_CODES.ATTEMPT_SESSION_TAKEN_OVER:
+      return "Your session was taken over by another tab or device."
+    case API_ERROR_CODES.ATTEMPT_STALE_WRITE:
+      return "A newer answer has already been saved for this question."
+    case API_ERROR_CODES.ATTEMPT_EXPIRED:
+      return "Your attempt deadline has expired."
+    case API_ERROR_CODES.ATTEMPT_ALREADY_FINALIZED:
+      return "This attempt has already been finalized."
+    case API_ERROR_CODES.ATTEMPT_TERMINATED:
+      return "Your attempt was terminated by an administrator."
     case API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT:
       return "This record was modified elsewhere. Refresh and try again."
     case API_ERROR_CODES.BAD_REQUEST:

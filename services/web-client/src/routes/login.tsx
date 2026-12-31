@@ -36,7 +36,12 @@ import {
   parseApiError,
 } from "@/lib/api-error"
 import { notify } from "@/lib/notify"
-import { parseRedirectLocation, sanitizeRedirect } from "@/lib/redirect"
+import {
+  clearPendingAuthRedirect,
+  parseRedirectLocation,
+  readPendingAuthRedirect,
+  sanitizeRedirect,
+} from "@/lib/redirect"
 import { redirectIfAuthenticatedBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/login")({
@@ -59,6 +64,7 @@ const DEFAULT_VALUES: LoginFormValues = {
 
 function LoginPage() {
   const { redirect } = Route.useSearch()
+  const effectiveRedirect = redirect ?? readPendingAuthRedirect()
   const navigate = useNavigate()
   const { login } = useAuth()
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -96,16 +102,17 @@ function LoginPage() {
           })
           await navigate({
             to: "/change-password",
-            search: redirect ? { redirect } : undefined,
+            search: effectiveRedirect ? { redirect: effectiveRedirect } : undefined,
             replace: true,
           })
           return
         }
 
+        clearPendingAuthRedirect()
         notify.success("Welcome back", {
           description: "Signed in to your account.",
         })
-        const target = parseRedirectLocation(redirect)
+        const target = parseRedirectLocation(effectiveRedirect)
         await navigate({
           to: target.pathname as "/",
           ...(target.search ? { search: target.search as never } : {}),
@@ -319,6 +326,7 @@ function LoginPage() {
           prompt="Don't have an account?"
           actionLabel="Create an account"
           actionTo="/register"
+          actionSearch={effectiveRedirect ? { redirect: effectiveRedirect } : undefined}
         />
       </div>
     </main>

@@ -93,6 +93,38 @@ public class EmailService {
         }
     }
 
+    /**
+     * Performs a single strict SMTP delivery attempt without sleeping retries, throwing
+     * {@link MailException} if mail delivery is disabled, unconfigured, or fails at SMTP transport.
+     * Used by outbox workers that manage persisted retries and exponential backoff themselves.
+     */
+    public void sendOnceStrict(String recipient, EmailTemplate template) {
+        String cleanRecipient = EmailTemplateRenderer.sanitizeHeader(recipient, "recipient");
+        Assert.notNull(template, "Email template must not be null");
+        String templateKey = template.templateKey();
+
+        if (!mailProperties.isEnabled()) {
+            incrementSkipped(templateKey, "disabled");
+            throw new MailSendException("Mail delivery is disabled");
+        }
+
+        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+        if (mailSender == null) {
+            incrementSkipped(templateKey, "no_sender");
+            throw new MailSendException("No JavaMailSender bean configured");
+        }
+
+        RenderedEmail rendered = templateRenderer.render(template);
+        MimeMessage message = buildMimeMessage(mailSender, cleanRecipient, rendered);
+        try {
+            mailSender.send(message);
+            incrementCounter(METRIC_SENT, templateKey);
+        } catch (MailException ex) {
+            incrementCounter(METRIC_FAILED, templateKey);
+            throw ex;
+        }
+    }
+
     private MimeMessage buildMimeMessage(
             JavaMailSender mailSender,
             String recipient,

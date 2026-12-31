@@ -31,6 +31,7 @@ export interface AssessmentSummary {
   questionCount: number
   totalMarks: number
   lockVersion: number
+  activeInvitationCount?: number
   createdAt: string
   updatedAt: string
 }
@@ -81,6 +82,7 @@ export interface AssessmentDetail {
   archivedAt: string | null
   lockVersion: number
   hasUnpublishedQuestions: boolean
+  activeInvitationCount?: number
   totalMarks: number
   questions: AssessmentQuestion[]
   createdBy: string | null

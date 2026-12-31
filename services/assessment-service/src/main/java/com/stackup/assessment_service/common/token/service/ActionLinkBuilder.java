@@ -5,6 +5,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.Assert;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.util.UUID;
+
 /**
  * Builds frontend single-use action links anchored to {@code app.mail.base-url}.
  */
@@ -21,6 +23,14 @@ public class ActionLinkBuilder {
         return UriComponentsBuilder.fromUriString(normalizedBaseUrl())
                 .path("/")
                 .build()
+                .toUriString();
+    }
+
+    public String assessmentPreflightUrl(UUID assessmentId) {
+        Assert.notNull(assessmentId, "assessmentId must not be null");
+        return UriComponentsBuilder.fromUriString(normalizedBaseUrl())
+                .path("/attempts/preflight/{assessmentId}")
+                .buildAndExpand(assessmentId)
                 .toUriString();
     }
 

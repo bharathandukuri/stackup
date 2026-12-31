@@ -22,6 +22,7 @@ public record AssessmentResponse(
         Instant archivedAt,
         long lockVersion,
         boolean hasUnpublishedQuestions,
+        long activeInvitationCount,
         BigDecimal totalMarks,
         List<AssessmentQuestionResponse> questions,
         UUID createdBy,

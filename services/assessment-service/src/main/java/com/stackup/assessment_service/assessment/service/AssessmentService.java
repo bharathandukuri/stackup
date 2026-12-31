@@ -26,6 +26,9 @@ import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSn
 import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
 import com.stackup.assessment_service.assessment.repository.AssessmentRepositoryCustom.DraftQuestionCommand;
 import com.stackup.assessment_service.assessment.repository.AssessmentSummaryRow;
+import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepository;
+import com.stackup.assessment_service.attempt.repository.AssessmentStopMarkerRepository;
+import com.stackup.assessment_service.attempt.repository.InvitationEmailOutboxRepository;
 import com.stackup.assessment_service.common.exception.ConflictException;
 import com.stackup.assessment_service.common.exception.ErrorCode;
 import com.stackup.assessment_service.common.exception.ResourceNotFoundException;
@@ -85,6 +88,9 @@ public class AssessmentService {
     private final MediaStorageService mediaStorageService;
     private final MediaDeletionService mediaDeletionService;
     private final AssessmentAttemptGuard attemptGuard;
+    private final AssessmentInvitationRepository invitationRepository;
+    private final AssessmentStopMarkerRepository stopMarkerRepository;
+    private final InvitationEmailOutboxRepository outboxRepository;
     private final TransactionTemplate transactionTemplate;
 
     @Autowired
@@ -98,6 +104,9 @@ public class AssessmentService {
             MediaStorageService mediaStorageService,
             MediaDeletionService mediaDeletionService,
             AssessmentAttemptGuard attemptGuard,
+            AssessmentInvitationRepository invitationRepository,
+            AssessmentStopMarkerRepository stopMarkerRepository,
+            InvitationEmailOutboxRepository outboxRepository,
             PlatformTransactionManager transactionManager) {
         this.assessmentRepository = assessmentRepository;
         this.assessmentQuestionRepository = assessmentQuestionRepository;
@@ -108,6 +117,9 @@ public class AssessmentService {
         this.mediaStorageService = mediaStorageService;
         this.mediaDeletionService = mediaDeletionService;
         this.attemptGuard = attemptGuard;
+        this.invitationRepository = invitationRepository;
+        this.stopMarkerRepository = stopMarkerRepository;
+        this.outboxRepository = outboxRepository;
         this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
 
@@ -275,6 +287,7 @@ public class AssessmentService {
                         "Only draft assessments can be published");
             }
             verifyLockVersion(assessment, request.lockVersion());
+            stopMarkerRepository.deleteById(id);
 
             Instant now = Instant.now();
             validatePublishSchedule(assessment.getStartsAt(), assessment.getEndsAt(), assessment.getDurationMinutes(), now);
@@ -385,6 +398,12 @@ public class AssessmentService {
             }
             verifyLockVersion(assessment, request.lockVersion());
 
+            if (assessment.getStoppedAt() != null || stopMarkerRepository.existsById(id)) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "Cannot unpublish a stopped assessment");
+            }
+
             if (attemptGuard.hasAttempts(id)) {
                 throw new ConflictException(
                         ErrorCode.ASSESSMENT_IN_USE,
@@ -394,9 +413,16 @@ public class AssessmentService {
             Set<UUID> candidateFileIds = new TreeSet<>(snapshotMediaRefRepository.findFileIdsByAssessmentId(id));
             snapshotRepository.deleteByAssessmentId(id);
 
+            Instant now = Instant.now();
             assessment.setStatus(AssessmentStatus.DRAFT);
             assessment.setPublishedAt(null);
             Assessment saved = assessmentRepository.saveAndFlush(assessment);
+
+            outboxRepository.skipPendingByAssessmentId(id, "Assessment unpublished before send", now);
+            invitationRepository.markPendingInvitationsNotSentOnUnpublish(
+                    id,
+                    "Assessment unpublished before send; resend after republishing",
+                    now);
 
             if (mediaDeletionService != null && !candidateFileIds.isEmpty()) {
                 mediaDeletionService.deleteIfUnreferencedImmediately(candidateFileIds);
@@ -415,6 +441,11 @@ public class AssessmentService {
                         "Only published assessments can be archived");
             }
             verifyLockVersion(assessment, request.lockVersion());
+            if (assessment.getStoppedAt() == null && stopMarkerRepository.existsById(id)) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "Assessment stop is in progress; retry after stop completes");
+            }
 
             assessment.setStatus(AssessmentStatus.ARCHIVED);
             assessment.setArchivedAt(Instant.now());
@@ -501,6 +532,8 @@ public class AssessmentService {
             }
         }
 
+        long activeInvitationCount = invitationRepository.countByAssessmentIdAndRevokedAtIsNull(assessment.getId());
+
         return new AssessmentResponse(
                 assessment.getId(),
                 assessment.getTitle(),
@@ -515,6 +548,7 @@ public class AssessmentService {
                 assessment.getArchivedAt(),
                 resolvedLockVersion,
                 hasUnpublished,
+                activeInvitationCount,
                 totalMarks,
                 questions,
                 assessment.getCreatedBy(),
