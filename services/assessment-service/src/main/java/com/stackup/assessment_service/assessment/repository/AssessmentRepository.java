@@ -17,5 +17,11 @@ public interface AssessmentRepository extends JpaRepository<Assessment, UUID>, A
     @Query("select a from Assessment a where a.id = :id")
     Optional<Assessment> findByIdForUpdate(@Param("id") UUID id);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select a from Assessment a where a.id = :id")
+    Optional<Assessment> findByIdForShare(@Param("id") UUID id);
+
     boolean existsByIdAndStatus(UUID id, AssessmentStatus status);
+
+    boolean existsByIdAndStoppedAtIsNotNull(UUID id);
 }

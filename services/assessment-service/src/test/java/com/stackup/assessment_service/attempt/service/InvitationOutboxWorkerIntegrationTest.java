@@ -82,6 +82,9 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
     private ActionLinkBuilder actionLinkBuilder;
 
     @Autowired
+    private InvitationAttemptLookup attemptLookup;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     @Test
@@ -109,8 +112,8 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
         }).when(fakeEmailService).sendOnceStrict(anyString(), any(EmailTemplate.class));
 
         InvitationOutboxProperties props = fastOutboxProperties(20, 0, 5);
-        InvitationOutboxWorker worker1 = newWorker(fakeEmailService, new NoOpInvitationAttemptLookup(), props, "worker-1");
-        InvitationOutboxWorker worker2 = newWorker(fakeEmailService, new NoOpInvitationAttemptLookup(), props, "worker-2");
+        InvitationOutboxWorker worker1 = newWorker(fakeEmailService, attemptLookup, props, "worker-1");
+        InvitationOutboxWorker worker2 = newWorker(fakeEmailService, attemptLookup, props, "worker-2");
 
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             CountDownLatch startLatch = new CountDownLatch(1);
@@ -166,7 +169,7 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
 
         InvitationOutboxWorker freshWorker = newWorker(
                 fakeEmailService,
-                new NoOpInvitationAttemptLookup(),
+                attemptLookup,
                 fastOutboxProperties(10, 0, 5),
                 "restarted-worker");
 
@@ -221,7 +224,7 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
         props.setMaxBackoff(Duration.ofMillis(100));
 
         InvitationOutboxWorker worker = newWorker(
-                fakeEmailService, new NoOpInvitationAttemptLookup(), props, "retry-worker");
+                fakeEmailService, attemptLookup, props, "retry-worker");
 
         // Attempt 1: both fail -> back to PENDING, lastSentAt remains null
         assertThat(worker.processNextBatch()).isEqualTo(2);
@@ -344,7 +347,7 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
         EmailService fakeEmailService = mock(EmailService.class);
         InvitationOutboxProperties props = fastOutboxProperties(10, 5, 3); // 5/sec -> 200ms between sends -> >=400ms for 3 emails
         InvitationOutboxWorker worker = newWorker(
-                fakeEmailService, new NoOpInvitationAttemptLookup(), props, "paced-worker");
+                fakeEmailService, attemptLookup, props, "paced-worker");
 
         long startNanos = System.nanoTime();
         int processed = 0;
@@ -388,9 +391,9 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
         props.setLeaseDuration(Duration.ofMillis(220));
 
         InvitationOutboxWorker worker1 = newWorker(
-                slowEmailService, new NoOpInvitationAttemptLookup(), props, "slow-worker-1");
+                slowEmailService, attemptLookup, props, "slow-worker-1");
         InvitationOutboxWorker worker2 = newWorker(
-                slowEmailService, new NoOpInvitationAttemptLookup(), props, "slow-worker-2");
+                slowEmailService, attemptLookup, props, "slow-worker-2");
 
         AtomicBoolean stopPolling = new AtomicBoolean(false);
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {

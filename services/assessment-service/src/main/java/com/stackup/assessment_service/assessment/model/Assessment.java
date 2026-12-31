@@ -57,6 +57,12 @@ public class Assessment {
     @Column(name = "archived_at")
     private Instant archivedAt;
 
+    @Column(name = "stopped_at")
+    private Instant stoppedAt;
+
+    @Column(name = "stopped_by")
+    private UUID stoppedBy;
+
     @Version
     @Column(name = "lock_version", nullable = false)
     private long lockVersion = 0L;
