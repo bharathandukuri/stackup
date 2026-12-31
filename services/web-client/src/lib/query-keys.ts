@@ -25,5 +25,14 @@ export const queryKeys = {
     list: (params: Record<string, unknown>) =>
       ["assessments", "list", params] as const,
     detail: (id: string) => ["assessments", "detail", id] as const,
+    invitationsRoot: (id: string) =>
+      ["assessments", "detail", id, "invitations"] as const,
+    invitations: (id: string, params: Record<string, unknown>) =>
+      ["assessments", "detail", id, "invitations", params] as const,
+  },
+  attempts: {
+    root: ["attempts"] as const,
+    preflight: (assessmentId: string) =>
+      ["attempts", "preflight", assessmentId] as const,
   },
 } as const

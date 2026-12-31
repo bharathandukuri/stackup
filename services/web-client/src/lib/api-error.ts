@@ -18,6 +18,7 @@ export const API_ERROR_CODES = {
   ASSESSMENT_NOT_EDITABLE: "ASSESSMENT_NOT_EDITABLE",
   ASSESSMENT_INVALID_STATE: "ASSESSMENT_INVALID_STATE",
   ASSESSMENT_IN_USE: "ASSESSMENT_IN_USE",
+  INVITATION_IN_USE: "INVITATION_IN_USE",
   OPTIMISTIC_LOCK_CONFLICT: "OPTIMISTIC_LOCK_CONFLICT",
   BAD_REQUEST: "BAD_REQUEST",
   CAPTCHA_FAILED: "CAPTCHA_FAILED",
@@ -87,6 +88,8 @@ function getFallbackMessageForCode(
       return "This action is not valid for the assessment's current status."
     case API_ERROR_CODES.ASSESSMENT_IN_USE:
       return "This assessment already has candidate attempts and cannot be modified."
+    case API_ERROR_CODES.INVITATION_IN_USE:
+      return "Cannot revoke an invitation after the candidate has started an attempt."
     case API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT:
       return "This record was modified elsewhere. Refresh and try again."
     case API_ERROR_CODES.BAD_REQUEST:

@@ -5,6 +5,7 @@ interface AuthFooterProps {
   prompt: string
   actionLabel: string
   actionTo: "/login" | "/register"
+  actionSearch?: Record<string, string>
   showLegal?: boolean
 }
 
@@ -12,6 +13,7 @@ export function AuthFooter({
   prompt,
   actionLabel,
   actionTo,
+  actionSearch,
   showLegal = false,
 }: AuthFooterProps) {
   return (
@@ -20,6 +22,7 @@ export function AuthFooter({
         {prompt}{" "}
         <Link
           to={actionTo}
+          search={actionSearch as never}
           className="font-medium text-primary underline-offset-4 hover:underline"
         >
           {actionLabel}

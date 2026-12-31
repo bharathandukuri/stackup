@@ -1,8 +1,10 @@
 package com.stackup.assessment_service.attempt.repository;
 
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,8 +46,21 @@ public interface InvitationEmailOutboxRepositoryCustom {
             UUID outboxId,
             String workerId,
             UUID invitationId,
+            InvitationDeliveryStatus targetDeliveryStatus,
             String reason,
             Instant now);
+
+    int renewLeases(
+            Collection<UUID> outboxIds,
+            String workerId,
+            Instant now,
+            Instant leaseUntil);
+
+    boolean renewSingleLease(
+            UUID outboxId,
+            String workerId,
+            Instant now,
+            Instant leaseUntil);
 
     int skipPendingByAssessmentId(UUID assessmentId, String reason, Instant now);
 

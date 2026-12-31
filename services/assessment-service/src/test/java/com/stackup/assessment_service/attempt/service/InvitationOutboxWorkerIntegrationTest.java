@@ -316,17 +316,17 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
 
         AssessmentInvitation unpubInv = invitationRepository.findById(unpublishInvId).orElseThrow();
         assertThat(unpubInv.getRevokedAt()).isNull();
-        assertThat(unpubInv.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.FAILED);
+        assertThat(unpubInv.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.NOT_SENT);
         assertThat(unpubInv.getLastSentAt()).isNull();
 
         AssessmentInvitation stoppedInv = invitationRepository.findById(stoppedInvId).orElseThrow();
-        assertThat(stoppedInv.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.FAILED);
+        assertThat(stoppedInv.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.NOT_SENT);
         assertThat(stoppedInv.getLastSentAt()).isNull();
         assertThat(outboxRepository.findByInvitationIdOrderByCreatedAtDesc(stoppedInvId).getFirst().getStatus())
                 .isEqualTo(OutboxStatus.SKIPPED);
 
         AssessmentInvitation endedInv = invitationRepository.findById(endedInvId).orElseThrow();
-        assertThat(endedInv.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.FAILED);
+        assertThat(endedInv.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.NOT_SENT);
         assertThat(endedInv.getLastSentAt()).isNull();
         assertThat(outboxRepository.findByInvitationIdOrderByCreatedAtDesc(endedInvId).getFirst().getStatus())
                 .isEqualTo(OutboxStatus.SKIPPED);
@@ -347,11 +347,84 @@ class InvitationOutboxWorkerIntegrationTest extends AbstractIntegrationTest {
                 fakeEmailService, new NoOpInvitationAttemptLookup(), props, "paced-worker");
 
         long startNanos = System.nanoTime();
-        int processed = worker.processNextBatch();
+        int processed = 0;
+        int n;
+        while ((n = worker.processNextBatch()) > 0) {
+            processed += n;
+        }
         long elapsedMillis = (System.nanoTime() - startNanos) / 1_000_000L;
 
         assertThat(processed).isEqualTo(3);
         assertThat(elapsedMillis).isGreaterThanOrEqualTo(320L);
+    }
+
+    @Test
+    void slowSendRateCannotOutliveLeaseOrDoubleSendAcrossConcurrentWorkers() throws Exception {
+        User admin = createAdmin("outbox-lease-admin@example.com");
+        UUID assessmentId = createAndPublishAssessment(admin.getId(), "Slow Lease Renewal Assessment");
+
+        List<String> emails = List.of(
+                "slow1@example.com",
+                "slow2@example.com",
+                "slow3@example.com",
+                "slow4@example.com",
+                "slow5@example.com");
+        invitationService.inviteCandidates(assessmentId, emails, admin.getId());
+
+        Set<String> sentRecipients = ConcurrentHashMap.newKeySet();
+        AtomicInteger totalCalls = new AtomicInteger();
+
+        EmailService slowEmailService = mock(EmailService.class);
+        doAnswer(invocation -> {
+            String recipient = invocation.getArgument(0);
+            // Simulate slow SMTP + slow rate so total duration (~1.3s) far exceeds leaseDuration (220ms)
+            Thread.sleep(75);
+            sentRecipients.add(recipient);
+            totalCalls.incrementAndGet();
+            return null;
+        }).when(slowEmailService).sendOnceStrict(anyString(), any(EmailTemplate.class));
+
+        InvitationOutboxProperties props = fastOutboxProperties(10, 5, 5); // 200ms interval + 75ms send
+        props.setLeaseDuration(Duration.ofMillis(220));
+
+        InvitationOutboxWorker worker1 = newWorker(
+                slowEmailService, new NoOpInvitationAttemptLookup(), props, "slow-worker-1");
+        InvitationOutboxWorker worker2 = newWorker(
+                slowEmailService, new NoOpInvitationAttemptLookup(), props, "slow-worker-2");
+
+        AtomicBoolean stopPolling = new AtomicBoolean(false);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Integer> f2 = pool.submit(() -> {
+                int count = 0;
+                while (!stopPolling.get()) {
+                    count += worker2.processNextBatch();
+                    Thread.sleep(30);
+                }
+                count += worker2.processNextBatch();
+                return count;
+            });
+
+            Future<Integer> f1 = pool.submit(() -> {
+                int count = 0;
+                int processed;
+                while ((processed = worker1.processNextBatch()) > 0) {
+                    count += processed;
+                }
+                return count;
+            });
+
+            int processed1 = f1.get();
+            stopPolling.set(true);
+            int processed2 = f2.get();
+            assertThat(processed1 + processed2).isEqualTo(emails.size());
+        }
+
+        assertThat(totalCalls.get()).isEqualTo(emails.size());
+        assertThat(sentRecipients).containsExactlyInAnyOrderElementsOf(emails);
+        assertThat(invitationRepository.findAll()).allSatisfy(inv -> {
+            assertThat(inv.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.SENT);
+            assertThat(inv.getLastSentAt()).isNotNull();
+        });
     }
 
     private int runUntilDrained(InvitationOutboxWorker worker, CountDownLatch startLatch) throws InterruptedException {

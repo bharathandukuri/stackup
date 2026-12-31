@@ -1,11 +1,12 @@
 import { useMemo } from "react"
 import {
   AlertCircleIcon,
+  AlertTriangleIcon,
   ArchiveIcon,
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -110,6 +111,23 @@ export function AssessmentActionDialog({
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           <AlertDialogDescription>{copy.description}</AlertDialogDescription>
         </AlertDialogHeader>
+
+        {action?.type === "unpublish" &&
+          (action.assessment.activeInvitationCount ?? 0) > 0 && (
+            <Alert className="rounded-xl border-amber-500/45 bg-amber-500/8">
+              <AlertTriangleIcon className="text-amber-600 dark:text-amber-400" />
+              <AlertTitle>Invitations will require resend</AlertTitle>
+              <AlertDescription>
+                This assessment has {action.assessment.activeInvitationCount}{" "}
+                active{" "}
+                {action.assessment.activeInvitationCount === 1
+                  ? "invitation"
+                  : "invitations"}
+                . Unpublishing hides the assessment from candidates and cancels
+                queued emails—remember to resend invitations after republishing.
+              </AlertDescription>
+            </Alert>
+          )}
 
         {errorMessage && (
           <Alert variant="destructive" className="rounded-xl">

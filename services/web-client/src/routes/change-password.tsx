@@ -33,7 +33,11 @@ import {
   parseApiError,
 } from "@/lib/api-error"
 import { notify } from "@/lib/notify"
-import { parseRedirectLocation, sanitizeRedirect } from "@/lib/redirect"
+import {
+  clearPendingAuthRedirect,
+  parseRedirectLocation,
+  sanitizeRedirect,
+} from "@/lib/redirect"
 import { requireAuthBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/change-password")({
@@ -79,6 +83,7 @@ function ChangePasswordPage() {
           currentPassword: value.currentPassword,
           newPassword: value.newPassword,
         })
+        clearPendingAuthRedirect()
         notify.success("Password updated", {
           description: "Your new password is active.",
         })

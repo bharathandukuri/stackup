@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.attempt.service;
 
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 import com.stackup.assessment_service.attempt.repository.InvitationEmailOutboxRepository;
 import com.stackup.assessment_service.attempt.repository.InvitationEmailOutboxRepositoryCustom.ClaimedOutboxItem;
 import com.stackup.assessment_service.attempt.repository.InvitationEmailOutboxRepositoryCustom.OutboxSendContext;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -84,8 +86,9 @@ public class InvitationOutboxWorker {
     }
 
     /**
-     * Claims up to {@code batchSize} eligible outbox rows and processes each one outside the
-     * claiming transaction so SMTP I/O never holds PostgreSQL row locks.
+     * Claims up to a lease-safe number of eligible outbox rows and processes each one outside the
+     * claiming transaction so SMTP I/O never holds PostgreSQL row locks. Renews leases on
+     * remaining items as the batch progresses so slow send rates cannot expire active claims.
      *
      * @return number of claimed rows processed in this batch
      */
@@ -94,36 +97,72 @@ public class InvitationOutboxWorker {
             return 0;
         }
 
-        int batchSize = Math.max(1, properties.getBatchSize());
-        Instant now = Instant.now();
-        Instant leaseUntil = now.plus(properties.getLeaseDuration());
+        Duration leaseDuration = properties.getLeaseDuration();
+        int batchSize = computeSafeBatchSize(leaseDuration);
+
+        // Wait for any active rate-limit slot before claiming rows so rate pacing doesn't eat lease time.
+        paceBeforeSend();
+
+        Instant claimNow = Instant.now();
+        Instant claimLeaseUntil = claimNow.plus(leaseDuration);
 
         List<ClaimedOutboxItem> claimed = transactionTemplate.execute(
-                status -> outboxRepository.claimNextBatch(workerId, batchSize, now, leaseUntil));
+                status -> outboxRepository.claimNextBatch(workerId, batchSize, claimNow, claimLeaseUntil));
         if (claimed == null || claimed.isEmpty()) {
             return 0;
         }
 
-        for (ClaimedOutboxItem item : claimed) {
-            processClaimedItem(item);
+        for (int i = 0; i < claimed.size(); i++) {
+            ClaimedOutboxItem item = claimed.get(i);
+            if (i > 0) {
+                List<UUID> remainingIds = claimed.subList(i, claimed.size()).stream()
+                        .map(ClaimedOutboxItem::id)
+                        .toList();
+                Instant renewNow = Instant.now();
+                transactionTemplate.executeWithoutResult(
+                        status -> outboxRepository.renewLeases(
+                                remainingIds, workerId, renewNow, renewNow.plus(leaseDuration)));
+                paceBeforeSend();
+            }
+            processClaimedItem(item, leaseDuration);
         }
         return claimed.size();
     }
 
-    private void processClaimedItem(ClaimedOutboxItem item) {
+    private int computeSafeBatchSize(Duration leaseDuration) {
+        int configuredBatchSize = Math.max(1, properties.getBatchSize());
+        int maxPerSecond = properties.getMaxPerSecond();
+        if (maxPerSecond <= 0) {
+            return configuredBatchSize;
+        }
+        long halfLeaseMillis = Math.max(1L, leaseDuration.toMillis() / 2L);
+        int maxByRate = Math.max(1, (int) Math.floor((halfLeaseMillis * (double) maxPerSecond) / 1000.0));
+        return Math.min(configuredBatchSize, maxByRate);
+    }
+
+    private void processClaimedItem(ClaimedOutboxItem item, Duration leaseDuration) {
         Optional<OutboxSendContext> maybeCtx = transactionTemplate.execute(
                 status -> outboxRepository.findSendContext(item.id()));
 
         Instant checkTime = Instant.now();
-        String skipReason = evaluateSkipReason(maybeCtx, checkTime);
-        if (skipReason != null) {
+        SkipDecision skipDecision = evaluateSkipReason(maybeCtx, checkTime);
+        if (skipDecision != null) {
             transactionTemplate.executeWithoutResult(status -> outboxRepository.markSkippedAndUpdateInvitationIfPending(
-                    item.id(), workerId, item.invitationId(), skipReason, checkTime));
+                    item.id(), workerId, item.invitationId(), skipDecision.targetStatus(), skipDecision.reason(), checkTime));
+            return;
+        }
+
+        Instant sendCheckNow = Instant.now();
+        boolean leaseStillHeld = Boolean.TRUE.equals(transactionTemplate.execute(
+                status -> outboxRepository.renewSingleLease(
+                        item.id(), workerId, sendCheckNow, sendCheckNow.plus(leaseDuration))));
+        if (!leaseStillHeld) {
+            log.warn("Outbox lease expired or reclaimed before send for item {} (worker {}); aborting send",
+                    item.id(), workerId);
             return;
         }
 
         OutboxSendContext ctx = maybeCtx.get();
-        paceBeforeSend();
 
         try {
             EmailTemplate template = new EmailTemplate.AssessmentInvitationEmail(
@@ -132,11 +171,13 @@ public class InvitationOutboxWorker {
                     formatScheduleSummary(ctx.startsAt(), ctx.endsAt()),
                     actionLinkBuilder.assessmentPreflightUrl(ctx.assessmentId()));
             emailService.sendOnceStrict(ctx.recipientEmail(), template);
+            markSendCompleted();
 
             Instant sentAt = Instant.now();
             transactionTemplate.executeWithoutResult(status -> outboxRepository.markSentAndUpdateInvitation(
                     item.id(), workerId, item.invitationId(), sentAt));
         } catch (RuntimeException ex) {
+            markSendCompleted();
             int nextAttemptCount = item.attemptCount() + 1;
             int maxAttempts = Math.max(1, item.maxAttempts());
             Instant failTime = Instant.now();
@@ -166,51 +207,55 @@ public class InvitationOutboxWorker {
         }
     }
 
-    private String evaluateSkipReason(Optional<OutboxSendContext> maybeCtx, Instant now) {
+    private SkipDecision evaluateSkipReason(Optional<OutboxSendContext> maybeCtx, Instant now) {
         if (maybeCtx == null || maybeCtx.isEmpty()) {
-            return "Invitation or assessment no longer exists";
+            return new SkipDecision("Invitation or assessment no longer exists", InvitationDeliveryStatus.NOT_SENT);
         }
         OutboxSendContext ctx = maybeCtx.get();
         if (ctx.invitationRevokedAt() != null) {
-            return "Invitation revoked before send";
+            return new SkipDecision("Invitation revoked before send", InvitationDeliveryStatus.NOT_SENT);
         }
         if (ctx.assessmentStatus() != AssessmentStatus.PUBLISHED) {
-            return "Assessment is not published";
+            return new SkipDecision("Assessment is not published", InvitationDeliveryStatus.NOT_SENT);
         }
         if (ctx.expectedPublishedAt() != null
                 && !Objects.equals(ctx.expectedPublishedAt(), ctx.actualPublishedAt())) {
-            return "Assessment was republished; resend required";
+            return new SkipDecision("Assessment was republished; resend required", InvitationDeliveryStatus.NOT_SENT);
         }
         if (attemptLookup.isStopped(ctx.assessmentId())) {
-            return "Assessment stopped before send";
+            return new SkipDecision("Assessment stopped before send", InvitationDeliveryStatus.NOT_SENT);
         }
         if (ctx.endsAt() != null && !ctx.endsAt().isAfter(now)) {
-            return "Assessment window ended before send";
+            return new SkipDecision("Assessment window ended before send", InvitationDeliveryStatus.NOT_SENT);
         }
         return null;
     }
 
     private synchronized void paceBeforeSend() {
         int maxPerSecond = properties.getMaxPerSecond();
-        if (maxPerSecond <= 0) {
+        if (maxPerSecond <= 0 || lastSendNanos <= 0L) {
             return;
         }
         long minIntervalNanos = Math.max(1L, 1_000_000_000L / maxPerSecond);
         long nowNanos = System.nanoTime();
-        if (lastSendNanos > 0L) {
-            long elapsedNanos = nowNanos - lastSendNanos;
-            long remainingNanos = minIntervalNanos - elapsedNanos;
-            if (remainingNanos > 0L) {
-                long sleepMillis = remainingNanos / 1_000_000L;
-                int sleepExtraNanos = (int) (remainingNanos % 1_000_000L);
-                try {
-                    Thread.sleep(sleepMillis, sleepExtraNanos);
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                }
+        long elapsedNanos = nowNanos - lastSendNanos;
+        long remainingNanos = minIntervalNanos - elapsedNanos;
+        if (remainingNanos > 0L) {
+            long sleepMillis = remainingNanos / 1_000_000L;
+            int sleepExtraNanos = (int) (remainingNanos % 1_000_000L);
+            try {
+                Thread.sleep(sleepMillis, sleepExtraNanos);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private synchronized void markSendCompleted() {
         lastSendNanos = System.nanoTime();
+    }
+
+    private record SkipDecision(String reason, InvitationDeliveryStatus targetStatus) {
     }
 
     private long computeBackoffMillis(int failedAttemptCount) {

@@ -408,7 +408,7 @@ public class AssessmentService {
             Assessment saved = assessmentRepository.saveAndFlush(assessment);
 
             outboxRepository.skipPendingByAssessmentId(id, "Assessment unpublished before send", now);
-            invitationRepository.markPendingInvitationsFailedOnUnpublish(
+            invitationRepository.markPendingInvitationsNotSentOnUnpublish(
                     id,
                     "Assessment unpublished before send; resend after republishing",
                     now);

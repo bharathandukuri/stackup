@@ -7,6 +7,7 @@ import com.stackup.assessment_service.attempt.dto.AssessmentInvitationPageRespon
 import com.stackup.assessment_service.attempt.dto.AssessmentInvitationResponse;
 import com.stackup.assessment_service.attempt.dto.BatchInviteResponse;
 import com.stackup.assessment_service.attempt.dto.BatchInviteResponse.RejectedInviteItem;
+import com.stackup.assessment_service.attempt.dto.ResendUnsentResponse;
 import com.stackup.assessment_service.attempt.model.AssessmentInvitation;
 import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 import com.stackup.assessment_service.attempt.model.InvitationEmailOutbox;
@@ -16,6 +17,7 @@ import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRep
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepositoryCustom.InvitationActiveFilter;
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepositoryCustom.InvitationFilter;
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepositoryCustom.InvitationSummaryCounts;
+import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepositoryCustom.UnsentInvitationTarget;
 import com.stackup.assessment_service.attempt.repository.InvitationEmailOutboxRepository;
 import com.stackup.assessment_service.common.exception.ConflictException;
 import com.stackup.assessment_service.common.exception.ErrorCode;
@@ -125,7 +127,8 @@ public class AssessmentInvitationService {
                 counts.revokedCount(),
                 counts.pendingCount(),
                 counts.sentCount(),
-                counts.failedCount());
+                counts.failedCount(),
+                counts.notSentCount());
     }
 
     @Transactional
@@ -267,6 +270,46 @@ public class AssessmentInvitationService {
         outboxRepository.saveAndFlush(outbox);
 
         return toBasicResponse(saved, assessmentId);
+    }
+
+    @Transactional
+    public ResendUnsentResponse resendAllUnsent(UUID assessmentId) {
+        Assessment assessment = assessmentRepository.findByIdForUpdate(assessmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
+        Instant now = Instant.now();
+        ensurePublishedAndActive(
+                assessment,
+                now,
+                "Unsent invitations can only be resent for active published assessments");
+
+        List<UnsentInvitationTarget> targets = invitationRepository
+                .findUnsentActiveInvitationsWithoutActiveOutbox(assessmentId);
+        long alreadyPending = invitationRepository.countSummaryByAssessmentId(assessmentId).pendingCount();
+
+        if (targets.isEmpty()) {
+            return new ResendUnsentResponse(0, (int) alreadyPending);
+        }
+
+        List<UUID> targetIds = targets.stream().map(UnsentInvitationTarget::id).toList();
+        invitationRepository.markInvitationsPendingForResend(assessmentId, targetIds, now);
+
+        int maxAttempts = Math.max(1, outboxProperties.getMaxAttempts());
+        List<InvitationEmailOutbox> outboxEntries = new ArrayList<>(targets.size());
+        for (UnsentInvitationTarget target : targets) {
+            InvitationEmailOutbox outbox = new InvitationEmailOutbox();
+            outbox.setInvitationId(target.id());
+            outbox.setAssessmentId(assessmentId);
+            outbox.setRecipientEmail(target.email());
+            outbox.setAssessmentPublishedAt(assessment.getPublishedAt());
+            outbox.setStatus(OutboxStatus.PENDING);
+            outbox.setAttemptCount(0);
+            outbox.setMaxAttempts(maxAttempts);
+            outbox.setNextAttemptAt(now);
+            outboxEntries.add(outbox);
+        }
+        outboxRepository.saveAllAndFlush(outboxEntries);
+
+        return new ResendUnsentResponse(outboxEntries.size(), (int) alreadyPending);
     }
 
     @Transactional

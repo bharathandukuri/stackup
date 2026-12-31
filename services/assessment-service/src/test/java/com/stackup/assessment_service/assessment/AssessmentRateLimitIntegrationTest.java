@@ -1,6 +1,9 @@
 package com.stackup.assessment_service.assessment;
 
 import com.stackup.assessment_service.assessment.dto.CreateAssessmentRequest;
+import com.stackup.assessment_service.assessment.model.Assessment;
+import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
 import com.stackup.assessment_service.auth.service.JwtService;
 import com.stackup.assessment_service.common.ratelimit.web.RateLimitInterceptor;
 import com.stackup.assessment_service.testsupport.TestcontainersConfiguration;
@@ -57,6 +60,9 @@ class AssessmentRateLimitIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private AssessmentRepository assessmentRepository;
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
@@ -119,6 +125,40 @@ class AssessmentRateLimitIntegrationTest {
         assertThat(writeBlocked.statusCode()).isEqualTo(429);
         assertThat(writeBlocked.headers().firstValue("Retry-After")).isPresent();
         assertThat(writeBlocked.body()).contains("\"code\":\"RATE_LIMIT_EXCEEDED\"");
+
+        // assessments-resend-unsent: default limit=5 per minute
+        Assessment published = new Assessment();
+        published.setTitle("RL Resend Unsent");
+        published.setStatus(AssessmentStatus.PUBLISHED);
+        published.setDurationMinutes(30);
+        published.setPublishedAt(java.time.Instant.now());
+        published.setEndsAt(java.time.Instant.now().plus(java.time.Duration.ofHours(2)));
+        Assessment savedPublished = assessmentRepository.saveAndFlush(published);
+
+        for (int i = 0; i < 5; i++) {
+            HttpResponse<String> ok = httpClient.send(
+                    HttpRequest.newBuilder(URI.create(
+                                    "http://localhost:" + port + "/assessments/" + savedPublished.getId()
+                                            + "/invitations/resend-unsent"))
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                            .POST(HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(ok.statusCode()).isEqualTo(200);
+            assertThat(ok.headers().firstValue(RateLimitInterceptor.HEADER_LIMIT)).contains("5");
+        }
+
+        HttpResponse<String> resendBlocked = httpClient.send(
+                HttpRequest.newBuilder(URI.create(
+                                "http://localhost:" + port + "/assessments/" + savedPublished.getId()
+                                        + "/invitations/resend-unsent"))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(resendBlocked.statusCode()).isEqualTo(429);
+        assertThat(resendBlocked.headers().firstValue("Retry-After")).isPresent();
+        assertThat(resendBlocked.body()).contains("\"code\":\"RATE_LIMIT_EXCEEDED\"");
     }
 
     private String createAdminJwt(String email) {

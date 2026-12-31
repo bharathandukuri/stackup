@@ -5,6 +5,8 @@ import com.stackup.assessment_service.assessment.dto.AssessmentQuestionItemReque
 import com.stackup.assessment_service.assessment.dto.CreateAssessmentRequest;
 import com.stackup.assessment_service.assessment.dto.ReplaceAssessmentQuestionsRequest;
 import com.stackup.assessment_service.assessment.service.AssessmentService;
+import com.stackup.assessment_service.attempt.model.AssessmentInvitation;
+import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 import com.stackup.assessment_service.attempt.model.InvitationEmailOutbox;
 import com.stackup.assessment_service.attempt.model.OutboxStatus;
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepository;
@@ -280,8 +282,11 @@ class AssessmentInvitationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.status").value("DRAFT"))
                 .andExpect(jsonPath("$.activeInvitationCount").value(1));
 
-        // Invitations remain stored in DB for admin, while queued email was cancelled
+        // Invitations remain stored in DB for admin as NOT_SENT, while queued email was cancelled
         assertThat(invitationRepository.countByAssessmentIdAndRevokedAtIsNull(assessmentId)).isEqualTo(1);
+        AssessmentInvitation unpubInvitation = invitationRepository.findAll().getFirst();
+        assertThat(unpubInvitation.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.NOT_SENT);
+        assertThat(unpubInvitation.getLastSentAt()).isNull();
         assertThat(outboxRepository.findByAssessmentIdOrderByCreatedAtAsc(assessmentId))
                 .allSatisfy(row -> assertThat(row.getStatus()).isEqualTo(OutboxStatus.SKIPPED));
 
@@ -295,13 +300,89 @@ class AssessmentInvitationIntegrationTest extends AbstractIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + candJwt))
                 .andExpect(status().isNotFound());
 
-        // Invite/resend blocked while DRAFT -> 409
+        // Invite/resend/resend-unsent blocked while DRAFT -> 409
         mockMvc.perform(post("/assessments/{id}/invitations", assessmentId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("emails", List.of("another@example.com")))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
+
+        mockMvc.perform(post("/assessments/{id}/invitations/resend-unsent", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
+    }
+
+    @Test
+    void resendAllUnsentQueuesOnlyNotSentAndFailedAndPreventsDuplicateEmailsOnDoubleClick() throws Exception {
+        User admin = createUser("resend-unsent-admin@example.com", "Admin", Role.ADMIN, true);
+        String adminJwt = jwtService.generateAccessToken(admin);
+        UUID assessmentId = createAndPublishAssessment(admin.getId(), "Bulk Resend Unsent");
+
+        mockMvc.perform(post("/assessments/{id}/invitations", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "emails", List.of(
+                                        "sent@example.com",
+                                        "notsent@example.com",
+                                        "failed@example.com",
+                                        "revoked@example.com")))))
+                .andExpect(status().isCreated());
+
+        // Prepare states: 1 SENT, 1 NOT_SENT (from unpublish), 1 FAILED, 1 REVOKED (NOT_SENT)
+        List<AssessmentInvitation> all = invitationRepository.findAll();
+        outboxRepository.deleteAll();
+        for (AssessmentInvitation inv : all) {
+            switch (inv.getEmail()) {
+                case "sent@example.com" -> {
+                    inv.setDeliveryStatus(InvitationDeliveryStatus.SENT);
+                    inv.setLastSentAt(Instant.now().minusSeconds(60));
+                }
+                case "notsent@example.com" -> {
+                    inv.setDeliveryStatus(InvitationDeliveryStatus.NOT_SENT);
+                    inv.setLastDeliveryError("Assessment unpublished before send");
+                }
+                case "failed@example.com" -> {
+                    inv.setDeliveryStatus(InvitationDeliveryStatus.FAILED);
+                    inv.setLastDeliveryError("SMTP 550");
+                }
+                case "revoked@example.com" -> {
+                    inv.setDeliveryStatus(InvitationDeliveryStatus.NOT_SENT);
+                    inv.setRevokedAt(Instant.now().minusSeconds(30));
+                }
+                default -> throw new IllegalStateException("Unexpected email: " + inv.getEmail());
+            }
+        }
+        invitationRepository.saveAllAndFlush(all);
+
+        mockMvc.perform(get("/assessments/{id}/invitations", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sentCount").value(1))
+                .andExpect(jsonPath("$.notSentCount").value(1))
+                .andExpect(jsonPath("$.failedCount").value(1))
+                .andExpect(jsonPath("$.pendingCount").value(0));
+
+        // First click queues only notsent@ + failed@ (2 emails)
+        mockMvc.perform(post("/assessments/{id}/invitations/resend-unsent", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.queuedCount").value(2))
+                .andExpect(jsonPath("$.alreadyPendingCount").value(0));
+
+        // Immediate second click does NOT queue duplicate emails
+        mockMvc.perform(post("/assessments/{id}/invitations/resend-unsent", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.queuedCount").value(0))
+                .andExpect(jsonPath("$.alreadyPendingCount").value(2));
+
+        List<InvitationEmailOutbox> queued = outboxRepository.findByAssessmentIdOrderByCreatedAtAsc(assessmentId);
+        assertThat(queued).hasSize(2);
+        assertThat(queued).extracting(InvitationEmailOutbox::getRecipientEmail)
+                .containsExactlyInAnyOrder("notsent@example.com", "failed@example.com");
     }
 
     private User createUser(String email, String fullName, Role role, boolean verified) {

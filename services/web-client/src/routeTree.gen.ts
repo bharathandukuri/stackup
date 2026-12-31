@@ -26,6 +26,7 @@ import { Route as AdminAssessmentsAssessmentIdRouteImport } from './routes/admin
 import { Route as AdminAssessmentsNewRouteImport } from './routes/admin/assessments/new'
 import { Route as AdminMcqsIndexRouteImport } from './routes/admin/mcqs/index'
 import { Route as AdminMcqsNewRouteImport } from './routes/admin/mcqs/new'
+import { Route as AttemptsPreflightAssessmentIdRouteImport } from './routes/attempts/preflight.$assessmentId'
 import { Route as AdminMcqsMcqIdEditRouteImport } from './routes/admin/mcqs/$mcqId.edit'
 
 const IndexRoute = IndexRouteImport.update({
@@ -114,6 +115,12 @@ const AdminMcqsNewRoute = AdminMcqsNewRouteImport.update({
   path: '/mcqs/new',
   getParentRoute: () => AdminRoute,
 } as any)
+const AttemptsPreflightAssessmentIdRoute =
+  AttemptsPreflightAssessmentIdRouteImport.update({
+    id: '/attempts/preflight/$assessmentId',
+    path: '/attempts/preflight/$assessmentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AdminMcqsMcqIdEditRoute = AdminMcqsMcqIdEditRouteImport.update({
   id: '/mcqs/$mcqId/edit',
   path: '/mcqs/$mcqId/edit',
@@ -136,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/admin/assessments/$assessmentId': typeof AdminAssessmentsAssessmentIdRoute
   '/admin/assessments/new': typeof AdminAssessmentsNewRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/attempts/preflight/$assessmentId': typeof AttemptsPreflightAssessmentIdRoute
   '/admin/assessments/': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs/': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
@@ -155,6 +163,7 @@ export interface FileRoutesByTo {
   '/admin/assessments/$assessmentId': typeof AdminAssessmentsAssessmentIdRoute
   '/admin/assessments/new': typeof AdminAssessmentsNewRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/attempts/preflight/$assessmentId': typeof AttemptsPreflightAssessmentIdRoute
   '/admin/assessments': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
@@ -176,6 +185,7 @@ export interface FileRoutesById {
   '/admin/assessments/$assessmentId': typeof AdminAssessmentsAssessmentIdRoute
   '/admin/assessments/new': typeof AdminAssessmentsNewRoute
   '/admin/mcqs/new': typeof AdminMcqsNewRoute
+  '/attempts/preflight/$assessmentId': typeof AttemptsPreflightAssessmentIdRoute
   '/admin/assessments/': typeof AdminAssessmentsIndexRoute
   '/admin/mcqs/': typeof AdminMcqsIndexRoute
   '/admin/mcqs/$mcqId/edit': typeof AdminMcqsMcqIdEditRoute
@@ -198,6 +208,7 @@ export interface FileRouteTypes {
     | '/admin/assessments/$assessmentId'
     | '/admin/assessments/new'
     | '/admin/mcqs/new'
+    | '/attempts/preflight/$assessmentId'
     | '/admin/assessments/'
     | '/admin/mcqs/'
     | '/admin/mcqs/$mcqId/edit'
@@ -217,6 +228,7 @@ export interface FileRouteTypes {
     | '/admin/assessments/$assessmentId'
     | '/admin/assessments/new'
     | '/admin/mcqs/new'
+    | '/attempts/preflight/$assessmentId'
     | '/admin/assessments'
     | '/admin/mcqs'
     | '/admin/mcqs/$mcqId/edit'
@@ -237,6 +249,7 @@ export interface FileRouteTypes {
     | '/admin/assessments/$assessmentId'
     | '/admin/assessments/new'
     | '/admin/mcqs/new'
+    | '/attempts/preflight/$assessmentId'
     | '/admin/assessments/'
     | '/admin/mcqs/'
     | '/admin/mcqs/$mcqId/edit'
@@ -253,6 +266,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermsRoute: typeof TermsRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  AttemptsPreflightAssessmentIdRoute: typeof AttemptsPreflightAssessmentIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -376,6 +390,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMcqsNewRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/attempts/preflight/$assessmentId': {
+      id: '/attempts/preflight/$assessmentId'
+      path: '/attempts/preflight/$assessmentId'
+      fullPath: '/attempts/preflight/$assessmentId'
+      preLoaderRoute: typeof AttemptsPreflightAssessmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/mcqs/$mcqId/edit': {
       id: '/admin/mcqs/$mcqId/edit'
       path: '/mcqs/$mcqId/edit'
@@ -421,6 +442,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   TermsRoute: TermsRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  AttemptsPreflightAssessmentIdRoute: AttemptsPreflightAssessmentIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

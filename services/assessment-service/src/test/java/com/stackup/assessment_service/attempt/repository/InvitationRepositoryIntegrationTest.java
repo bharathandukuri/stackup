@@ -179,7 +179,7 @@ class InvitationRepositoryIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void unpublishHelperSkipsPendingOutboxAndMarksPendingInvitationsFailed() {
+    void unpublishHelperSkipsPendingOutboxAndMarksPendingInvitationsNotSent() {
         Assessment assessment = saveAssessment("Unpublish Helper", AssessmentStatus.PUBLISHED);
         AssessmentInvitation invPending = saveInvitation(
                 assessment.getId(), "pending@example.com", InvitationDeliveryStatus.PENDING, null);
@@ -195,19 +195,44 @@ class InvitationRepositoryIntegrationTest extends AbstractIntegrationTest {
 
         transactionTemplate.executeWithoutResult(s -> {
             outboxRepository.skipPendingByAssessmentId(assessment.getId(), "Assessment unpublished before send", now);
-            invitationRepository.markPendingInvitationsFailedOnUnpublish(
+            invitationRepository.markPendingInvitationsNotSentOnUnpublish(
                     assessment.getId(), "Assessment unpublished before send; resend after republishing", now);
         });
 
         assertThat(outboxRepository.findById(pendingOutbox.getId()).orElseThrow().getStatus())
                 .isEqualTo(OutboxStatus.SKIPPED);
         AssessmentInvitation updatedPending = invitationRepository.findById(invPending.getId()).orElseThrow();
-        assertThat(updatedPending.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.FAILED);
+        assertThat(updatedPending.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.NOT_SENT);
         assertThat(updatedPending.getLastSentAt()).isNull();
 
         AssessmentInvitation untouchedSent = invitationRepository.findById(invAlreadySent.getId()).orElseThrow();
         assertThat(untouchedSent.getDeliveryStatus()).isEqualTo(InvitationDeliveryStatus.SENT);
         assertThat(untouchedSent.getLastSentAt()).isNotNull();
+
+        InvitationSummaryCounts counts = invitationRepository.countSummaryByAssessmentId(assessment.getId());
+        assertThat(counts.notSentCount()).isEqualTo(1);
+        assertThat(counts.sentCount()).isEqualTo(1);
+        assertThat(counts.pendingCount()).isEqualTo(0);
+    }
+
+    @Test
+    void findsOnlyUnsentActiveInvitationsWithoutActiveOutboxEntries() {
+        Assessment assessment = saveAssessment("Unsent Lookup", AssessmentStatus.PUBLISHED);
+        AssessmentInvitation notSent = saveInvitation(
+                assessment.getId(), "notsent@example.com", InvitationDeliveryStatus.NOT_SENT, null);
+        AssessmentInvitation failed = saveInvitation(
+                assessment.getId(), "failed@example.com", InvitationDeliveryStatus.FAILED, null);
+        AssessmentInvitation alreadyProcessing = saveInvitation(
+                assessment.getId(), "processing@example.com", InvitationDeliveryStatus.FAILED, null);
+        saveOutbox(
+                alreadyProcessing.getId(), assessment.getId(), alreadyProcessing.getEmail(),
+                OutboxStatus.PROCESSING, Instant.now(), "worker-1", Instant.now().plusSeconds(30));
+        saveInvitation(assessment.getId(), "sent@example.com", InvitationDeliveryStatus.SENT, null);
+        saveInvitation(assessment.getId(), "revoked@example.com", InvitationDeliveryStatus.NOT_SENT, Instant.now());
+
+        var targets = invitationRepository.findUnsentActiveInvitationsWithoutActiveOutbox(assessment.getId());
+        assertThat(targets).extracting(AssessmentInvitationRepositoryCustom.UnsentInvitationTarget::id)
+                .containsExactlyInAnyOrder(notSent.getId(), failed.getId());
     }
 
     private Assessment saveAssessment(String title, AssessmentStatus status) {

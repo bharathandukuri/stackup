@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,9 +28,16 @@ public interface AssessmentInvitationRepositoryCustom {
             UUID assessmentId,
             String normalizedEmail);
 
-    int markPendingInvitationsFailedOnUnpublish(
+    int markPendingInvitationsNotSentOnUnpublish(
             UUID assessmentId,
             String reason,
+            Instant now);
+
+    List<UnsentInvitationTarget> findUnsentActiveInvitationsWithoutActiveOutbox(UUID assessmentId);
+
+    int markInvitationsPendingForResend(
+            UUID assessmentId,
+            List<UUID> invitationIds,
             Instant now);
 
     enum InvitationActiveFilter {
@@ -63,7 +71,13 @@ public interface AssessmentInvitationRepositoryCustom {
             long revokedCount,
             long pendingCount,
             long sentCount,
-            long failedCount) {
+            long failedCount,
+            long notSentCount) {
+    }
+
+    record UnsentInvitationTarget(
+            UUID id,
+            String email) {
     }
 
     record CandidateInvitationRow(

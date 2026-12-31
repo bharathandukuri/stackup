@@ -39,11 +39,22 @@ import {
   formatRateLimitMessage,
   parseApiError,
 } from "@/lib/api-error"
+import {
+  savePendingAuthRedirect,
+  sanitizeRedirect,
+} from "@/lib/redirect"
 import { redirectIfAuthenticatedBeforeLoad } from "@/lib/route-guards"
 
 export const Route = createFileRoute("/register")({
-  beforeLoad: ({ context }) =>
-    redirectIfAuthenticatedBeforeLoad(context.queryClient),
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+    const redirect =
+      typeof search.redirect === "string"
+        ? sanitizeRedirect(search.redirect)
+        : undefined
+    return redirect && redirect !== "/" ? { redirect } : {}
+  },
+  beforeLoad: ({ context, search }) =>
+    redirectIfAuthenticatedBeforeLoad(context.queryClient, search.redirect),
   component: RegisterPage,
 })
 
@@ -55,6 +66,7 @@ const DEFAULT_VALUES: RegisterFormValues = {
 }
 
 function RegisterPage() {
+  const { redirect } = Route.useSearch()
   const { register } = useAuth()
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [pendingVerification, setPendingVerification] = useState<string | null>(
@@ -85,6 +97,9 @@ function RegisterPage() {
           captchaToken: captcha.token ?? undefined,
         })
         captcha.reset()
+        if (redirect) {
+          savePendingAuthRedirect(redirect)
+        }
         setPendingVerification(res.user.email)
       } catch (error) {
         captcha.reset()
@@ -173,7 +188,12 @@ function RegisterPage() {
                 size="lg"
                 className="w-full"
                 nativeButton={false}
-                render={<Link to="/login" />}
+                render={
+                  <Link
+                    to="/login"
+                    search={(redirect ? { redirect } : undefined) as never}
+                  />
+                }
               >
                 Continue to Login
                 <ArrowRightIcon />
@@ -316,6 +336,7 @@ function RegisterPage() {
             prompt="Already have an account?"
             actionLabel="Login"
             actionTo="/login"
+            actionSearch={redirect ? { redirect } : undefined}
             showLegal
           />
         )}

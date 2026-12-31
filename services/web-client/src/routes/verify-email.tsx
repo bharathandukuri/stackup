@@ -22,11 +22,21 @@ import {
   formatRateLimitMessage,
   parseApiError,
 } from "@/lib/api-error"
+import { readPendingAuthRedirect, sanitizeRedirect } from "@/lib/redirect"
 
 export const Route = createFileRoute("/verify-email")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    token: typeof search.token === "string" ? search.token : "",
-  }),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { token: string; redirect?: string } => {
+    const redirect =
+      typeof search.redirect === "string"
+        ? sanitizeRedirect(search.redirect)
+        : undefined
+    return {
+      token: typeof search.token === "string" ? search.token : "",
+      ...(redirect && redirect !== "/" ? { redirect } : {}),
+    }
+  },
   component: VerifyEmailPage,
 })
 
@@ -49,7 +59,8 @@ type VerificationState =
   | { status: "error"; message: string }
 
 function VerifyEmailPage() {
-  const { token } = Route.useSearch()
+  const { token, redirect } = Route.useSearch()
+  const effectiveRedirect = redirect ?? readPendingAuthRedirect()
   const trimmedToken = token.trim()
 
   const [state, setState] = useState<VerificationState>(() =>
@@ -128,7 +139,16 @@ function VerifyEmailPage() {
                   size="lg"
                   className="w-full"
                   nativeButton={false}
-                  render={<Link to="/login" />}
+                  render={
+                    <Link
+                      to="/login"
+                      search={
+                        (effectiveRedirect
+                          ? { redirect: effectiveRedirect }
+                          : undefined) as never
+                      }
+                    />
+                  }
                 >
                   Continue to Login
                   <ArrowRightIcon />
@@ -152,7 +172,16 @@ function VerifyEmailPage() {
                   variant="outline"
                   className="w-full"
                   nativeButton={false}
-                  render={<Link to="/login" />}
+                  render={
+                    <Link
+                      to="/login"
+                      search={
+                        (effectiveRedirect
+                          ? { redirect: effectiveRedirect }
+                          : undefined) as never
+                      }
+                    />
+                  }
                 >
                   Go to Login
                 </Button>
@@ -165,6 +194,9 @@ function VerifyEmailPage() {
           prompt="Need a new account?"
           actionLabel="Create an account"
           actionTo="/register"
+          actionSearch={
+            effectiveRedirect ? { redirect: effectiveRedirect } : undefined
+          }
         />
       </div>
     </main>

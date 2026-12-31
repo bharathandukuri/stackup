@@ -14,5 +14,6 @@ public record AssessmentInvitationPageResponse(
         long revokedCount,
         long pendingCount,
         long sentCount,
-        long failedCount) {
+        long failedCount,
+        long notSentCount) {
 }

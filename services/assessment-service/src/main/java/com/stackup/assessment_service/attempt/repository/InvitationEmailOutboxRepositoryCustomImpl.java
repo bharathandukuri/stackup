@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.attempt.repository;
 
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -8,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -289,6 +291,7 @@ public class InvitationEmailOutboxRepositoryCustomImpl implements InvitationEmai
             UUID outboxId,
             String workerId,
             UUID invitationId,
+            InvitationDeliveryStatus targetDeliveryStatus,
             String reason,
             Instant now) {
         OffsetDateTime utcNow = toUtcOffset(now);
@@ -317,7 +320,7 @@ public class InvitationEmailOutboxRepositoryCustomImpl implements InvitationEmai
 
         String invitationSql = """
                 UPDATE assessment_invitations
-                SET delivery_status = 'FAILED',
+                SET delivery_status = :targetDeliveryStatus,
                     last_delivery_error = :reason,
                     updated_at = :now
                 WHERE id = :invitationId
@@ -328,9 +331,62 @@ public class InvitationEmailOutboxRepositoryCustomImpl implements InvitationEmai
                 new MapSqlParameterSource()
                         .addValue("invitationId", invitationId)
                         .addValue("outboxId", outboxId)
+                        .addValue("targetDeliveryStatus", targetDeliveryStatus.name())
                         .addValue("reason", reason)
                         .addValue("now", utcNow));
         return true;
+    }
+
+    @Override
+    public int renewLeases(
+            Collection<UUID> outboxIds,
+            String workerId,
+            Instant now,
+            Instant leaseUntil) {
+        if (outboxIds.isEmpty()) {
+            return 0;
+        }
+        String sql = """
+                UPDATE invitation_email_outbox
+                SET lease_until = :leaseUntil,
+                    updated_at = :now
+                WHERE id IN (:outboxIds)
+                  AND status = 'PROCESSING'
+                  AND locked_by = :workerId
+                  AND lease_until > :now
+                """;
+        return jdbcTemplate.update(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("outboxIds", outboxIds)
+                        .addValue("workerId", workerId)
+                        .addValue("now", toUtcOffset(now))
+                        .addValue("leaseUntil", toUtcOffset(leaseUntil)));
+    }
+
+    @Override
+    public boolean renewSingleLease(
+            UUID outboxId,
+            String workerId,
+            Instant now,
+            Instant leaseUntil) {
+        String sql = """
+                UPDATE invitation_email_outbox
+                SET lease_until = :leaseUntil,
+                    updated_at = :now
+                WHERE id = :outboxId
+                  AND status = 'PROCESSING'
+                  AND locked_by = :workerId
+                  AND lease_until > :now
+                """;
+        int updated = jdbcTemplate.update(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("outboxId", outboxId)
+                        .addValue("workerId", workerId)
+                        .addValue("now", toUtcOffset(now))
+                        .addValue("leaseUntil", toUtcOffset(leaseUntil)));
+        return updated == 1;
     }
 
     @Override

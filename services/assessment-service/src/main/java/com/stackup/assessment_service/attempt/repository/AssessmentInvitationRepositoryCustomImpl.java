@@ -117,7 +117,8 @@ public class AssessmentInvitationRepositoryCustomImpl implements AssessmentInvit
                     COALESCE(SUM(CASE WHEN revoked_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS revoked_count,
                     COALESCE(SUM(CASE WHEN revoked_at IS NULL AND delivery_status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending_count,
                     COALESCE(SUM(CASE WHEN revoked_at IS NULL AND delivery_status = 'SENT' THEN 1 ELSE 0 END), 0) AS sent_count,
-                    COALESCE(SUM(CASE WHEN revoked_at IS NULL AND delivery_status = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed_count
+                    COALESCE(SUM(CASE WHEN revoked_at IS NULL AND delivery_status = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed_count,
+                    COALESCE(SUM(CASE WHEN revoked_at IS NULL AND delivery_status = 'NOT_SENT' THEN 1 ELSE 0 END), 0) AS not_sent_count
                 FROM assessment_invitations
                 WHERE assessment_id = :assessmentId
                 """;
@@ -127,7 +128,8 @@ public class AssessmentInvitationRepositoryCustomImpl implements AssessmentInvit
                 rs.getLong("revoked_count"),
                 rs.getLong("pending_count"),
                 rs.getLong("sent_count"),
-                rs.getLong("failed_count")));
+                rs.getLong("failed_count"),
+                rs.getLong("not_sent_count")));
     }
 
     @Override
@@ -238,10 +240,10 @@ public class AssessmentInvitationRepositoryCustomImpl implements AssessmentInvit
     }
 
     @Override
-    public int markPendingInvitationsFailedOnUnpublish(UUID assessmentId, String reason, Instant now) {
+    public int markPendingInvitationsNotSentOnUnpublish(UUID assessmentId, String reason, Instant now) {
         String sql = """
                 UPDATE assessment_invitations
-                SET delivery_status = 'FAILED',
+                SET delivery_status = 'NOT_SENT',
                     last_delivery_error = :reason,
                     updated_at = :now
                 WHERE assessment_id = :assessmentId
@@ -251,6 +253,51 @@ public class AssessmentInvitationRepositoryCustomImpl implements AssessmentInvit
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("assessmentId", assessmentId)
                 .addValue("reason", reason)
+                .addValue("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
+        return jdbcTemplate.update(sql, params);
+    }
+
+    @Override
+    public List<UnsentInvitationTarget> findUnsentActiveInvitationsWithoutActiveOutbox(UUID assessmentId) {
+        String sql = """
+                SELECT i.id, i.email
+                FROM assessment_invitations i
+                WHERE i.assessment_id = :assessmentId
+                  AND i.revoked_at IS NULL
+                  AND i.delivery_status IN ('NOT_SENT', 'FAILED')
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM invitation_email_outbox o
+                      WHERE o.invitation_id = i.id
+                        AND o.status IN ('PENDING', 'PROCESSING')
+                  )
+                ORDER BY i.invited_at ASC, i.id ASC
+                """;
+        return jdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource("assessmentId", assessmentId),
+                (rs, rowNum) -> new UnsentInvitationTarget(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("email")));
+    }
+
+    @Override
+    public int markInvitationsPendingForResend(UUID assessmentId, List<UUID> invitationIds, Instant now) {
+        if (invitationIds.isEmpty()) {
+            return 0;
+        }
+        String sql = """
+                UPDATE assessment_invitations
+                SET delivery_status = 'PENDING',
+                    last_delivery_error = NULL,
+                    updated_at = :now
+                WHERE assessment_id = :assessmentId
+                  AND id IN (:invitationIds)
+                  AND revoked_at IS NULL
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("assessmentId", assessmentId)
+                .addValue("invitationIds", invitationIds)
                 .addValue("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
         return jdbcTemplate.update(sql, params);
     }

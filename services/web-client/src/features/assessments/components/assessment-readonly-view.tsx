@@ -25,6 +25,7 @@ import {
   AssessmentActionDialog,
   type PendingAssessmentAction,
 } from "@/features/assessments/components/assessment-action-dialog"
+import { AssessmentInvitationsPanel } from "@/features/assessments/components/assessment-invitations-panel"
 import {
   useArchiveAssessmentMutation,
   useUnpublishAssessmentMutation,
@@ -66,6 +67,7 @@ function toSummary(detail: AssessmentDetail): AssessmentSummary {
     questionCount: detail.questions.length,
     totalMarks: detail.totalMarks,
     lockVersion: detail.lockVersion,
+    activeInvitationCount: detail.activeInvitationCount,
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,
   }
@@ -109,12 +111,19 @@ export function AssessmentReadonlyView({
 
     try {
       if (pendingAction.type === "unpublish") {
-        await unpublishMutation.mutateAsync({
+        const unpublished = await unpublishMutation.mutateAsync({
           assessmentId: assessment.id,
           input: { lockVersion: assessment.lockVersion },
         })
+        const activeInvites =
+          unpublished.activeInvitationCount ??
+          assessment.activeInvitationCount ??
+          0
         notify.success("Assessment unpublished", {
-          description: "Returned to draft mode with edits enabled.",
+          description:
+            activeInvites > 0
+              ? `Returned to draft. ${activeInvites} active invitation${activeInvites === 1 ? "" : "s"} kept—resend emails after republishing.`
+              : "Returned to draft mode with edits enabled.",
         })
       } else if (pendingAction.type === "archive") {
         await archiveMutation.mutateAsync({
@@ -326,6 +335,11 @@ export function AssessmentReadonlyView({
           )}
         </CardContent>
       </Card>
+
+      <AssessmentInvitationsPanel
+        assessmentId={assessment.id}
+        assessmentStatus={assessment.status}
+      />
 
       <Card className="rounded-2xl border-border/70 bg-card/85 shadow-none">
         <CardHeader>

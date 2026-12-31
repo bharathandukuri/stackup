@@ -4,6 +4,7 @@ import com.stackup.assessment_service.attempt.dto.AssessmentInvitationPageRespon
 import com.stackup.assessment_service.attempt.dto.AssessmentInvitationResponse;
 import com.stackup.assessment_service.attempt.dto.BatchInviteResponse;
 import com.stackup.assessment_service.attempt.dto.InviteCandidatesRequest;
+import com.stackup.assessment_service.attempt.dto.ResendUnsentResponse;
 import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepositoryCustom.InvitationActiveFilter;
 import com.stackup.assessment_service.attempt.service.AssessmentInvitationService;
@@ -76,6 +77,19 @@ public class AssessmentInvitationController {
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(invitationService.inviteCandidates(assessmentId, request.emails(), principal.getId()));
+    }
+
+    @PostMapping("/resend-unsent")
+    @RateLimit(
+            name = "assessments-resend-unsent",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 5,
+            window = 1,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = UserOrIpKeyResolver.class)
+    public ResponseEntity<ResendUnsentResponse> resendAllUnsent(@PathVariable UUID assessmentId) {
+        return ResponseEntity.ok(invitationService.resendAllUnsent(assessmentId));
     }
 
     @PostMapping("/{invitationId}/resend")
