@@ -21,6 +21,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class AssessmentPaperCacheService {
@@ -32,6 +35,8 @@ public class AssessmentPaperCacheService {
     private final RedisService redisService;
     private final AssessmentQuestionSnapshotRepository snapshotRepository;
     private final MarkdownMediaService markdownMediaService;
+    private final ConcurrentHashMap<String, CompletableFuture<SanitizedAssessmentPaper>> inFlightLoads =
+            new ConcurrentHashMap<>();
 
     public AssessmentPaperCacheService(
             RedisService redisService,
@@ -51,24 +56,63 @@ public class AssessmentPaperCacheService {
     public SanitizedAssessmentPaper getPaper(UUID assessmentId, Instant publishedAt) {
         String key = cacheKey(assessmentId, publishedAt);
 
-        try {
-            Optional<SanitizedAssessmentPaper> cached = redisService.get(key, SanitizedAssessmentPaper.class);
-            if (cached.isPresent()) {
-                return cached.get();
-            }
-        } catch (RuntimeException ex) {
-            log.warn("Redis read failed for paper cache key {}; falling back to PostgreSQL: {}", key, ex.getMessage());
+        Optional<SanitizedAssessmentPaper> fastHit = tryGetFromRedis(key);
+        if (fastHit.isPresent()) {
+            return fastHit.get();
         }
 
-        SanitizedAssessmentPaper paper = loadFromDatabase(assessmentId, publishedAt);
+        // Single-flight per key: concurrent cold misses (including when Redis is down) share one DB load.
+        CompletableFuture<SanitizedAssessmentPaper> created = new CompletableFuture<>();
+        CompletableFuture<SanitizedAssessmentPaper> existing = inFlightLoads.putIfAbsent(key, created);
+        if (existing != null) {
+            try {
+                return existing.join();
+            } catch (CompletionException ex) {
+                if (ex.getCause() instanceof RuntimeException runtimeEx) {
+                    throw runtimeEx;
+                }
+                if (ex.getCause() instanceof Error error) {
+                    throw error;
+                }
+                throw ex;
+            }
+        }
 
+        try {
+            Optional<SanitizedAssessmentPaper> recheckedHit = tryGetFromRedis(key);
+            if (recheckedHit.isPresent()) {
+                SanitizedAssessmentPaper paper = recheckedHit.get();
+                created.complete(paper);
+                return paper;
+            }
+
+            SanitizedAssessmentPaper paper = loadFromDatabase(assessmentId, publishedAt);
+            tryWriteToRedis(key, paper);
+            created.complete(paper);
+            return paper;
+        } catch (Throwable t) {
+            created.completeExceptionally(t);
+            throw t;
+        } finally {
+            inFlightLoads.remove(key, created);
+        }
+    }
+
+    private Optional<SanitizedAssessmentPaper> tryGetFromRedis(String key) {
+        try {
+            return redisService.get(key, SanitizedAssessmentPaper.class);
+        } catch (RuntimeException ex) {
+            log.warn("Redis read failed for paper cache key {}; falling back to PostgreSQL: {}", key, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private void tryWriteToRedis(String key, SanitizedAssessmentPaper paper) {
         try {
             redisService.set(key, paper, PAPER_TTL);
         } catch (RuntimeException ex) {
             log.warn("Redis write failed for paper cache key {}; continuing without caching: {}", key, ex.getMessage());
         }
-
-        return paper;
     }
 
     private SanitizedAssessmentPaper loadFromDatabase(UUID assessmentId, Instant publishedAt) {

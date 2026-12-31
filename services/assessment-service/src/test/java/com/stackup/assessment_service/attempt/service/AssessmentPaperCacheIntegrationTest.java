@@ -27,12 +27,19 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -140,6 +147,135 @@ class AssessmentPaperCacheIntegrationTest extends AbstractIntegrationTest {
         assertThat(paper.questions()).hasSize(1);
         assertThat(paper.questions().getFirst().promptMarkdown()).isEqualTo("DB Fallback Prompt");
         assertThat(paper.questions().getFirst().options()).hasSize(2);
+    }
+
+    @Test
+    void coalescesConcurrentColdCacheMissesSoDatabaseIsQueriedOnce() throws Exception {
+        User admin = createAdmin("paper-stampede-admin@example.com");
+        UUID topicId = saveTopic("Stampede Topic");
+        UUID mcqId = saveMcq(topicId, "Stampede Prompt", "Hidden");
+
+        Instant now = Instant.now();
+        AssessmentResponse draft = assessmentService.createAssessment(
+                new CreateAssessmentRequest(
+                        "Stampede Test", null, null, 20,
+                        now.minus(1, ChronoUnit.HOURS), now.plus(4, ChronoUnit.HOURS)),
+                admin.getId());
+        AssessmentResponse withQ = assessmentService.replaceQuestions(
+                draft.id(),
+                new ReplaceAssessmentQuestionsRequest(
+                        draft.lockVersion(),
+                        List.of(new AssessmentQuestionItemRequest(mcqId, BigDecimal.ONE, BigDecimal.ZERO))));
+        AssessmentResponse published = assessmentService.publishAssessment(
+                withQ.id(), new AssessmentActionRequest(withQ.lockVersion()));
+
+        AssessmentQuestionSnapshotRepository delegatingRepo = mock(AssessmentQuestionSnapshotRepository.class);
+        AtomicInteger dbCalls = new AtomicInteger();
+        when(delegatingRepo.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(published.id()))
+                .thenAnswer(invocation -> {
+                    dbCalls.incrementAndGet();
+                    Thread.sleep(30);
+                    return snapshotRepository.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(
+                            invocation.getArgument(0));
+                });
+
+        @SuppressWarnings("unchecked")
+        RedisService mockRedis = mock(RedisService.class);
+        // Use a real in-memory cache map to simulate Redis get/set deterministically under concurrency
+        java.util.concurrent.ConcurrentHashMap<String, SanitizedAssessmentPaper> store =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        doAnswer(inv -> java.util.Optional.ofNullable(store.get(inv.getArgument(0))))
+                .when(mockRedis).get(anyString(), any(Class.class));
+        doAnswer(inv -> {
+            store.put(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(mockRedis).set(anyString(), any(), any());
+
+        AssessmentPaperCacheService coalescingService = new AssessmentPaperCacheService(
+                mockRedis, delegatingRepo, markdownMediaService);
+
+        int threads = 20;
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            List<Future<SanitizedAssessmentPaper>> futures = new ArrayList<>(threads);
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return coalescingService.getPaper(published.id(), published.publishedAt());
+                }));
+            }
+            ready.await();
+            go.countDown();
+            for (Future<SanitizedAssessmentPaper> f : futures) {
+                assertThat(f.get().questions()).hasSize(1);
+            }
+        }
+
+        assertThat(dbCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void coalescesConcurrentRequestsIntoOneDatabaseLoadWhenRedisIsDown() throws Exception {
+        User admin = createAdmin("paper-redis-down-admin@example.com");
+        UUID topicId = saveTopic("Redis Down Stampede Topic");
+        UUID mcqId = saveMcq(topicId, "Redis Down Prompt", "Hidden");
+
+        Instant now = Instant.now();
+        AssessmentResponse draft = assessmentService.createAssessment(
+                new CreateAssessmentRequest(
+                        "Redis Down Stampede Test", null, null, 20,
+                        now.minus(1, ChronoUnit.HOURS), now.plus(4, ChronoUnit.HOURS)),
+                admin.getId());
+        AssessmentResponse withQ = assessmentService.replaceQuestions(
+                draft.id(),
+                new ReplaceAssessmentQuestionsRequest(
+                        draft.lockVersion(),
+                        List.of(new AssessmentQuestionItemRequest(mcqId, BigDecimal.ONE, BigDecimal.ZERO))));
+        AssessmentResponse published = assessmentService.publishAssessment(
+                withQ.id(), new AssessmentActionRequest(withQ.lockVersion()));
+
+        AssessmentQuestionSnapshotRepository delegatingRepo = mock(AssessmentQuestionSnapshotRepository.class);
+        AtomicInteger dbCalls = new AtomicInteger();
+        when(delegatingRepo.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(published.id()))
+                .thenAnswer(invocation -> {
+                    dbCalls.incrementAndGet();
+                    Thread.sleep(50);
+                    return snapshotRepository.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(
+                            invocation.getArgument(0));
+                });
+
+        @SuppressWarnings("unchecked")
+        RedisService failingRedis = mock(RedisService.class);
+        when(failingRedis.get(anyString(), any(Class.class)))
+                .thenThrow(new RedisConnectionFailureException("Redis unavailable"));
+        doThrow(new RedisConnectionFailureException("Redis unavailable"))
+                .when(failingRedis).set(anyString(), any(), any());
+
+        AssessmentPaperCacheService resilientCoalescingService = new AssessmentPaperCacheService(
+                failingRedis, delegatingRepo, markdownMediaService);
+
+        int threads = 20;
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            List<Future<SanitizedAssessmentPaper>> futures = new ArrayList<>(threads);
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return resilientCoalescingService.getPaper(published.id(), published.publishedAt());
+                }));
+            }
+            ready.await();
+            go.countDown();
+            for (Future<SanitizedAssessmentPaper> f : futures) {
+                assertThat(f.get().questions()).hasSize(1);
+            }
+        }
+
+        assertThat(dbCalls.get()).isEqualTo(1);
     }
 
     private User createAdmin(String email) {

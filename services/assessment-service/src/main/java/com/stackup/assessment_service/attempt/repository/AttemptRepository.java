@@ -21,6 +21,9 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID>, Attempt
     @Query("select a from Attempt a where a.id = :id")
     Optional<Attempt> findByIdForUpdate(@Param("id") UUID id);
 
+    @Query("select a.assessmentId from Attempt a where a.id = :id")
+    Optional<UUID> findAssessmentIdById(@Param("id") UUID id);
+
     @Query("""
             select a from Attempt a
             where a.assessmentId = :assessmentId
@@ -28,6 +31,17 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID>, Attempt
               and a.status <> com.stackup.assessment_service.attempt.model.AttemptStatus.RESET
             """)
     Optional<Attempt> findActiveByAssessmentIdAndUserId(
+            @Param("assessmentId") UUID assessmentId,
+            @Param("userId") UUID userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from Attempt a
+            where a.assessmentId = :assessmentId
+              and a.userId = :userId
+              and a.status <> com.stackup.assessment_service.attempt.model.AttemptStatus.RESET
+            """)
+    Optional<Attempt> findActiveByAssessmentIdAndUserIdForUpdate(
             @Param("assessmentId") UUID assessmentId,
             @Param("userId") UUID userId);
 

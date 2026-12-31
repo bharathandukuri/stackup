@@ -35,6 +35,17 @@ public interface AssessmentQuestionSnapshotRepository extends JpaRepository<Asse
     List<AssessmentQuestionSnapshot> findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(
             @Param("assessmentId") UUID assessmentId);
 
+    @Query("""
+            select distinct s
+            from AssessmentQuestionSnapshot s
+            left join fetch s.options
+            where s.id = :id
+              and s.assessmentId = :assessmentId
+            """)
+    java.util.Optional<AssessmentQuestionSnapshot> findWithOptionsByIdAndAssessmentId(
+            @Param("id") UUID id,
+            @Param("assessmentId") UUID assessmentId);
+
     @Modifying(flushAutomatically = true)
     @Query("delete from AssessmentQuestionSnapshot s where s.assessmentId = :assessmentId")
     void deleteByAssessmentId(@Param("assessmentId") UUID assessmentId);
