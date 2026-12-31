@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/bharathandukuri/stackup/compare/v0.8.0...v0.9.0) (2026-12-31)
+
+
+### Features
+
+* **attempts:** add admin monitoring, results export and load testing ([#34](https://github.com/bharathandukuri/stackup/issues/34)) ([4563387](https://github.com/bharathandukuri/stackup/commit/4563387f91b5afb5bc7cec795ade7fcb4ad553cdb673f8b6bc6829d922d6fa38))
+
 ## [0.8.0](https://github.com/bharathandukuri/stackup/compare/v0.7.0...v0.8.0) (2026-12-31)
 
 
