@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,16 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID>, Attempt
     Optional<Attempt> findActiveByAssessmentIdAndUserId(
             @Param("assessmentId") UUID assessmentId,
             @Param("userId") UUID userId);
+
+    @Query("""
+            select a from Attempt a
+            where a.userId = :userId
+              and a.assessmentId in :assessmentIds
+              and a.status <> com.stackup.assessment_service.attempt.model.AttemptStatus.RESET
+            """)
+    List<Attempt> findActiveByUserIdAndAssessmentIdIn(
+            @Param("userId") UUID userId,
+            @Param("assessmentIds") Collection<UUID> assessmentIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

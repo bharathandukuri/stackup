@@ -334,7 +334,7 @@ describe("Redirect safety, preflight page, and auth return flow", () => {
     expect(readPendingAuthRedirect()).toBeUndefined()
   })
 
-  it("renders minimal preflight details with no Start button", async () => {
+  it("renders preflight details with scoring rules and Start button when canStart is true", async () => {
     vi.spyOn(authApi, "refreshApi").mockRejectedValue(makeUnauthorizedError())
     vi.spyOn(invitationsApi, "getAttemptPreflightApi").mockResolvedValue({
       assessmentId: "assess-1",
@@ -360,7 +360,7 @@ describe("Redirect safety, preflight page, and auth return flow", () => {
     expect(screen.getByText("12")).toBeTruthy()
     expect(screen.getByText("30")).toBeTruthy()
     expect(screen.getByText(/prompt carefully\./i)).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /Start/i })).toBeNull()
+    expect(screen.getByRole("button", { name: /Start Assessment/i })).toBeTruthy()
   })
 
   it("renders access denied when candidate is not invited to preflight", async () => {

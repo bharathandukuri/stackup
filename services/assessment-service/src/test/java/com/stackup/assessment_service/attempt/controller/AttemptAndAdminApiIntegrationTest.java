@@ -308,6 +308,100 @@ class AttemptAndAdminApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.questions[0].options[0].correct").value(true));
     }
 
+    @Test
+    void listAndPreflightReturnRealAttemptIdStatusAndCanStartCanResumeFlags() throws Exception {
+        User admin = createUser("api-preflight-admin@example.com", Role.ADMIN);
+        User cand = createUser("api-preflight-cand@example.com", Role.CANDIDATE);
+        String adminToken = jwtService.generateAccessToken(admin);
+        String candToken = jwtService.generateAccessToken(cand);
+
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        AssessmentResponse quiz = createAndPublish(
+                admin.getId(), "Preflight State Quiz", 30,
+                now.minusSeconds(60), now.plusSeconds(3600));
+        invitationService.inviteCandidates(quiz.id(), List.of(cand.getEmail()), admin.getId());
+
+        // 1. Before start: attemptId=null, attemptStatus=null, canStart=true, canResume=false
+        mockMvc.perform(get("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].attemptId").isEmpty())
+                .andExpect(jsonPath("$.items[0].attemptStatus").isEmpty())
+                .andExpect(jsonPath("$.items[0].canStart").value(true))
+                .andExpect(jsonPath("$.items[0].canResume").value(false));
+
+        mockMvc.perform(get("/attempts/assessments/{id}/preflight", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attemptId").isEmpty())
+                .andExpect(jsonPath("$.attemptStatus").isEmpty())
+                .andExpect(jsonPath("$.canStart").value(true))
+                .andExpect(jsonPath("$.canResume").value(false));
+
+        // 2. While IN_PROGRESS: attemptId populated, attemptStatus=IN_PROGRESS, canStart=false, canResume=true
+        MvcResult startRes = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(quiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse sess = objectMapper.readValue(
+                startRes.getResponse().getContentAsString(), AttemptSessionResponse.class);
+
+        mockMvc.perform(get("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].attemptId").value(sess.attemptId().toString()))
+                .andExpect(jsonPath("$.items[0].attemptStatus").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.items[0].canStart").value(false))
+                .andExpect(jsonPath("$.items[0].canResume").value(true));
+
+        mockMvc.perform(get("/attempts/assessments/{id}/preflight", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attemptId").value(sess.attemptId().toString()))
+                .andExpect(jsonPath("$.attemptStatus").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.canStart").value(false))
+                .andExpect(jsonPath("$.canResume").value(true));
+
+        // 3. After RESET: treated as no active attempt -> attemptId=null, canStart=true, canResume=false
+        mockMvc.perform(post("/assessments/{id}/attempts/{aid}/reset", quiz.id(), sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/attempts/assessments/{id}/preflight", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attemptId").isEmpty())
+                .andExpect(jsonPath("$.attemptStatus").isEmpty())
+                .andExpect(jsonPath("$.canStart").value(true))
+                .andExpect(jsonPath("$.canResume").value(false));
+
+        // 4. Restart + submit -> attemptStatus=SUBMITTED, canStart=false, canResume=false
+        MvcResult restartRes = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(quiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse sess2 = objectMapper.readValue(
+                restartRes.getResponse().getContentAsString(), AttemptSessionResponse.class);
+
+        mockMvc.perform(post("/attempts/{id}/submit", sess2.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SubmitAttemptRequest(sess2.sessionId()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/attempts/assessments/{id}/preflight", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attemptId").value(sess2.attemptId().toString()))
+                .andExpect(jsonPath("$.attemptStatus").value("SUBMITTED"))
+                .andExpect(jsonPath("$.canStart").value(false))
+                .andExpect(jsonPath("$.canResume").value(false));
+    }
+
     private static void assertNoPreReleaseSecrets(String rawJson) {
         assertThat(rawJson)
                 .doesNotContain("\"score\"")

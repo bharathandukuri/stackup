@@ -100,12 +100,21 @@ public class CandidateAttemptReadService {
                 PageRequest.of(safePage, safeSize));
 
         Instant now = clock.instant();
+        List<UUID> assessmentIds = result.getContent().stream()
+                .map(CandidateInvitationRow::assessmentId)
+                .toList();
+        Map<UUID, Attempt> activeAttemptsByAssessment = assessmentIds.isEmpty()
+                ? Map.of()
+                : attemptRepository.findActiveByUserIdAndAssessmentIdIn(userId, assessmentIds).stream()
+                        .collect(Collectors.toMap(Attempt::getAssessmentId, Function.identity()));
+
         List<CandidateAssessmentSummaryResponse> items = result.getContent().stream()
                 .map(row -> {
                     AssessmentWindowState windowState = AssessmentWindowState.compute(
                             row.startsAt(), row.endsAt(), now);
                     boolean stopped = attemptLookup.isStopped(row.assessmentId());
-                    boolean canStart = !stopped && windowState == AssessmentWindowState.LIVE;
+                    Attempt activeAttempt = activeAttemptsByAssessment.get(row.assessmentId());
+                    AttemptStateFlags flags = computeAttemptStateFlags(activeAttempt, windowState, stopped, now);
                     return new CandidateAssessmentSummaryResponse(
                             row.assessmentId(),
                             row.title(),
@@ -115,10 +124,10 @@ public class CandidateAttemptReadService {
                             row.endsAt(),
                             windowState,
                             row.invitedAt(),
-                            null,
-                            null,
-                            canStart,
-                            false);
+                            flags.attemptId(),
+                            flags.attemptStatus(),
+                            flags.canStart(),
+                            flags.canResume());
                 })
                 .toList();
 
@@ -146,7 +155,9 @@ public class CandidateAttemptReadService {
         Instant now = clock.instant();
         AssessmentWindowState windowState = AssessmentWindowState.compute(row.startsAt(), row.endsAt(), now);
         boolean stopped = attemptLookup.isStopped(row.assessmentId());
-        boolean canStart = !stopped && windowState == AssessmentWindowState.LIVE;
+        Attempt activeAttempt = attemptRepository.findActiveByAssessmentIdAndUserId(assessmentId, userId)
+                .orElse(null);
+        AttemptStateFlags flags = computeAttemptStateFlags(activeAttempt, windowState, stopped, now);
 
         return new AttemptPreflightResponse(
                 row.assessmentId(),
@@ -159,10 +170,33 @@ public class CandidateAttemptReadService {
                 windowState,
                 row.questionCount(),
                 row.totalMarks(),
-                null,
-                null,
-                canStart,
-                false);
+                flags.attemptId(),
+                flags.attemptStatus(),
+                flags.canStart(),
+                flags.canResume());
+    }
+
+    private static AttemptStateFlags computeAttemptStateFlags(
+            Attempt activeAttempt,
+            AssessmentWindowState windowState,
+            boolean stopped,
+            Instant now) {
+        boolean liveAndNotStopped = !stopped && windowState == AssessmentWindowState.LIVE;
+        if (activeAttempt == null) {
+            return new AttemptStateFlags(null, null, liveAndNotStopped, false);
+        }
+        String statusName = activeAttempt.getStatus().name();
+        boolean canResume = liveAndNotStopped
+                && activeAttempt.getStatus() == AttemptStatus.IN_PROGRESS
+                && !now.isAfter(activeAttempt.getDeadlineAt().plus(AttemptService.SAVE_GRACE_PERIOD));
+        return new AttemptStateFlags(activeAttempt.getId(), statusName, false, canResume);
+    }
+
+    private record AttemptStateFlags(
+            UUID attemptId,
+            String attemptStatus,
+            boolean canStart,
+            boolean canResume) {
     }
 
     @Transactional(readOnly = true)

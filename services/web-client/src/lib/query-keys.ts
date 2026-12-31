@@ -32,7 +32,11 @@ export const queryKeys = {
   },
   attempts: {
     root: ["attempts"] as const,
+    list: (params: Record<string, unknown>) =>
+      ["attempts", "list", params] as const,
     preflight: (assessmentId: string) =>
       ["attempts", "preflight", assessmentId] as const,
+    status: (attemptId: string) =>
+      ["attempts", "status", attemptId] as const,
   },
 } as const
