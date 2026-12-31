@@ -287,6 +287,7 @@ public class AssessmentService {
                         "Only draft assessments can be published");
             }
             verifyLockVersion(assessment, request.lockVersion());
+            stopMarkerRepository.deleteById(id);
 
             Instant now = Instant.now();
             validatePublishSchedule(assessment.getStartsAt(), assessment.getEndsAt(), assessment.getDurationMinutes(), now);
@@ -440,6 +441,11 @@ public class AssessmentService {
                         "Only published assessments can be archived");
             }
             verifyLockVersion(assessment, request.lockVersion());
+            if (assessment.getStoppedAt() == null && stopMarkerRepository.existsById(id)) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "Assessment stop is in progress; retry after stop completes");
+            }
 
             assessment.setStatus(AssessmentStatus.ARCHIVED);
             assessment.setArchivedAt(Instant.now());

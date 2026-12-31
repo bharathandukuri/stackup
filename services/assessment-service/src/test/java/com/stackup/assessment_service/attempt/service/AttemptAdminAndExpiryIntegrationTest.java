@@ -870,6 +870,129 @@ class AttemptAdminAndExpiryIntegrationTest extends AbstractIntegrationTest {
         assertThat(saveWon + removeWon).isEqualTo(iterations);
     }
 
+    @Test
+    void concurrentStopAgainstUnpublishRepeatedNeverLeavesMarkerOnDraftOrBlocksRepublish() throws Exception {
+        Instant baseTime = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        MutableClock clock = new MutableClock(baseTime);
+        AttemptService attemptService = newAttemptService(clock);
+        User admin = createUser("conc-stop-unpub-admin@example.com", Role.ADMIN);
+        User cand = createUser("conc-stop-unpub-cand@example.com", Role.CANDIDATE);
+
+        int iterations = 10;
+        for (int i = 0; i < iterations; i++) {
+            AssessmentResponse quiz = createAndPublish(
+                    admin.getId(), "Stop vs Unpublish " + i, 30,
+                    baseTime.minusSeconds(60), baseTime.plusSeconds(3600));
+
+            CountDownLatch gate = new CountDownLatch(1);
+            AtomicReference<Throwable> stopErr = new AtomicReference<>();
+            AtomicReference<Throwable> unpubErr = new AtomicReference<>();
+
+            try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+                Future<StopAssessmentResult> stopF = pool.submit(() -> {
+                    gate.await();
+                    try {
+                        return attemptService.stopAssessment(quiz.id(), admin.getId(), quiz.lockVersion());
+                    } catch (Throwable t) {
+                        stopErr.set(t);
+                        return null;
+                    }
+                });
+                Future<AssessmentResponse> unpubF = pool.submit(() -> {
+                    gate.await();
+                    try {
+                        return assessmentService.unpublishAssessment(
+                                quiz.id(), new AssessmentActionRequest(quiz.lockVersion()));
+                    } catch (Throwable t) {
+                        unpubErr.set(t);
+                        return null;
+                    }
+                });
+                gate.countDown();
+                StopAssessmentResult stopRes = stopF.get(10, TimeUnit.SECONDS);
+                AssessmentResponse unpubRes = unpubF.get(10, TimeUnit.SECONDS);
+
+                // Exactly one of stop or unpublish wins
+                assertThat((stopRes != null) ^ (unpubRes != null)).isTrue();
+                var current = assessmentRepository.findById(quiz.id()).orElseThrow();
+                if (unpubRes != null) {
+                    assertThat(current.getStatus().name()).isEqualTo("DRAFT");
+                    assertThat(current.getStoppedAt()).isNull();
+                    assertThat(stopMarkerRepository.existsById(quiz.id())).isFalse();
+                    assertThat(stopErr.get()).isInstanceOf(ConflictException.class);
+
+                    // Republishing must succeed and allow candidate start/save
+                    AssessmentResponse republished = assessmentService.publishAssessment(
+                            quiz.id(), new AssessmentActionRequest(current.getLockVersion()));
+                    invitationService.inviteCandidates(republished.id(), List.of(cand.getEmail()), admin.getId());
+                    AttemptSessionResponse started = attemptService.startAttempt(cand.getId(), republished.id());
+                    assertThat(started.attemptId()).isNotNull();
+                } else {
+                    assertThat(current.getStatus().name()).isEqualTo("PUBLISHED");
+                    assertThat(current.getStoppedAt()).isNotNull();
+                    assertThat(unpubErr.get()).isInstanceOf(ConflictException.class);
+                }
+            }
+        }
+    }
+
+    @Test
+    void concurrentStopAgainstArchiveRepeatedNeverLeavesMarkerOnArchivedAssessment() throws Exception {
+        Instant baseTime = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        MutableClock clock = new MutableClock(baseTime);
+        AttemptService attemptService = newAttemptService(clock);
+        User admin = createUser("conc-stop-arch-admin@example.com", Role.ADMIN);
+
+        int iterations = 10;
+        for (int i = 0; i < iterations; i++) {
+            AssessmentResponse quiz = createAndPublish(
+                    admin.getId(), "Stop vs Archive " + i, 30,
+                    baseTime.minusSeconds(60), baseTime.plusSeconds(3600));
+
+            CountDownLatch gate = new CountDownLatch(1);
+            AtomicReference<Throwable> stopErr = new AtomicReference<>();
+            AtomicReference<Throwable> archErr = new AtomicReference<>();
+
+            try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+                Future<StopAssessmentResult> stopF = pool.submit(() -> {
+                    gate.await();
+                    try {
+                        return attemptService.stopAssessment(quiz.id(), admin.getId(), quiz.lockVersion());
+                    } catch (Throwable t) {
+                        stopErr.set(t);
+                        return null;
+                    }
+                });
+                Future<AssessmentResponse> archF = pool.submit(() -> {
+                    gate.await();
+                    try {
+                        return assessmentService.archiveAssessment(
+                                quiz.id(), new AssessmentActionRequest(quiz.lockVersion()));
+                    } catch (Throwable t) {
+                        archErr.set(t);
+                        return null;
+                    }
+                });
+                gate.countDown();
+                StopAssessmentResult stopRes = stopF.get(10, TimeUnit.SECONDS);
+                AssessmentResponse archRes = archF.get(10, TimeUnit.SECONDS);
+
+                assertThat((stopRes != null) ^ (archRes != null)).isTrue();
+                var current = assessmentRepository.findById(quiz.id()).orElseThrow();
+                if (archRes != null) {
+                    assertThat(current.getStatus().name()).isEqualTo("ARCHIVED");
+                    assertThat(current.getStoppedAt()).isNull();
+                    assertThat(stopMarkerRepository.existsById(quiz.id())).isFalse();
+                    assertThat(stopErr.get()).isInstanceOf(ConflictException.class);
+                } else {
+                    assertThat(current.getStatus().name()).isEqualTo("PUBLISHED");
+                    assertThat(current.getStoppedAt()).isNotNull();
+                    assertThat(archErr.get()).isInstanceOf(ConflictException.class);
+                }
+            }
+        }
+    }
+
     private User createUser(String email, Role role) {
         User user = new User();
         user.setEmail(email);

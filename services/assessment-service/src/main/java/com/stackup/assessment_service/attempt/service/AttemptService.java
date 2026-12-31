@@ -460,13 +460,15 @@ public class AttemptService {
         });
 
         // Phase 2: Acquire FOR UPDATE on the assessment, set stopped_at from the marker, then lock and score all IN_PROGRESS attempts.
-        return transactionTemplate.execute(status -> {
+        TxOutcome<StopAssessmentResult> outcome = transactionTemplate.execute(status -> {
             Assessment assessment = assessmentRepository.findByIdForUpdate(assessmentId)
                     .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
             if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
-                throw new ConflictException(
-                        ErrorCode.ASSESSMENT_INVALID_STATE,
-                        "Only published assessments can be stopped");
+                if (assessment.getStoppedAt() == null) {
+                    // Unpublish or archive won the race after Phase 1 inserted the marker; remove the stray marker.
+                    stopMarkerRepository.deleteById(assessmentId);
+                }
+                return TxOutcome.invalidStateOutcome();
             }
             if (assessment.getStoppedAt() != null) {
                 throw new ConflictException(
@@ -482,8 +484,15 @@ public class AttemptService {
             AssessmentStopMarker marker = stopMarkerRepository.findById(assessmentId).orElse(null);
             Instant effectiveStoppedAt = marker != null ? marker.getStoppingAt() : now;
             UUID effectiveStoppedBy = marker != null ? marker.getStoppedBy() : adminId;
-            return finalizeStopLocked(assessment, effectiveStoppedAt, effectiveStoppedBy);
+            return TxOutcome.ok(finalizeStopLocked(assessment, effectiveStoppedAt, effectiveStoppedBy));
         });
+
+        if (outcome == null || outcome.expired()) {
+            throw new ConflictException(
+                    ErrorCode.ASSESSMENT_INVALID_STATE,
+                    "Only published assessments can be stopped");
+        }
+        return outcome.value();
     }
 
     public boolean completePendingStop(UUID assessmentId) {
@@ -749,6 +758,10 @@ public class AttemptService {
         }
 
         static <T> TxOutcome<T> expiredOutcome() {
+            return new TxOutcome<>(true, null);
+        }
+
+        static <T> TxOutcome<T> invalidStateOutcome() {
             return new TxOutcome<>(true, null);
         }
     }
