@@ -162,6 +162,26 @@ export function CandidateAssessmentsPage() {
                         <PlayIcon className="size-3.5" />
                         Resume
                       </Button>
+                    ) : item.attemptId &&
+                      (item.attemptStatus === "SUBMITTED" ||
+                        item.attemptStatus === "EXPIRED" ||
+                        item.attemptStatus === "STOPPED") ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5 rounded-xl"
+                        nativeButton={false}
+                        render={
+                          <Link
+                            to="/attempts/$attemptId/review"
+                            params={{ attemptId: item.attemptId }}
+                          />
+                        }
+                      >
+                        View Status / Review
+                        <ArrowRightIcon className="size-3.5" />
+                      </Button>
                     ) : (
                       <Button
                         type="button"

@@ -159,7 +159,7 @@ function makeSession(overrides?: Partial<AttemptSessionResponse>): AttemptSessio
           negativeMarks: 0,
           promptMarkdown: "Select prime numbers",
           difficulty: "MEDIUM",
-          selectionMode: "MULTIPLE",
+          selectionMode: "MULTI",
           options: [
             { optionSnapshotId: "opt-2a", optionOrder: 0, labelMarkdown: "2" },
             { optionSnapshotId: "opt-2b", optionOrder: 1, labelMarkdown: "4" },

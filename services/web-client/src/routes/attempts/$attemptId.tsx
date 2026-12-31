@@ -1,18 +1,29 @@
-import { Suspense } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import {
   AlertCircleIcon,
+  AlertTriangleIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckCircle2Icon,
   ClockIcon,
   Loader2Icon,
   RefreshCwIcon,
+  SendIcon,
   ShieldAlertIcon,
 } from "lucide-react"
 import { z } from "zod"
 import { BrandMark } from "@/components/brand/brand"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -69,9 +80,13 @@ function AttemptWorkspaceRoute() {
   )
 }
 
+const FIVE_MINUTES_MS = 5 * 60 * 1000
+const ONE_MINUTE_MS = 60 * 1000
+
 export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
   const { q } = Route.useSearch()
   const navigate = useNavigate()
+  const [submitDialogOpen, setSubmitDialogOpen] = useState(false)
   const {
     session,
     isLoading,
@@ -80,11 +95,28 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
     answersByQuestion,
     saveStatus,
     saveErrorMessage,
+    failedQuestions,
     remainingMs,
+    isLocked,
+    isSubmitting,
+    submitError,
+    submittedResult,
     updateAnswer,
     retryFailedSaves,
+    submitAttempt,
     reloadSession,
   } = useAttemptContext()
+
+  useEffect(() => {
+    if (!submittedResult) {
+      return
+    }
+    void navigate({
+      to: "/attempts/$attemptId/review",
+      params: { attemptId },
+      replace: true,
+    })
+  }, [submittedResult, navigate, attemptId])
 
   if (isLoading) {
     return (
@@ -192,6 +224,25 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
   )
   const activeQuestion = questions[currentIndex]
 
+  const answeredCount = questions.filter((question) =>
+    isQuestionAnswered(
+      question.questionType,
+      answersByQuestion[question.questionSnapshotId],
+    ),
+  ).length
+  const unansweredCount = Math.max(0, totalQuestions - answeredCount)
+
+  const timerUrgency =
+    remainingMs === null
+      ? "normal"
+      : remainingMs <= 0
+        ? "zero"
+        : remainingMs <= ONE_MINUTE_MS
+          ? "critical"
+          : remainingMs <= FIVE_MINUTES_MS
+            ? "warning"
+            : "normal"
+
   const goToQuestion = (questionNumber: number) => {
     void navigate({
       to: "/attempts/$attemptId",
@@ -240,13 +291,16 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
                     variant="outline"
                     size="sm"
                     className="h-6 rounded-lg px-2 text-xs"
-                    onClick={retryFailedSaves}
+                    onClick={() => void retryFailedSaves()}
                   >
                     Retry
                   </Button>
                 </div>
               ) : saveStatus === "saved" ? (
-                <Badge variant="outline" className="gap-1 text-emerald-600 dark:text-emerald-400">
+                <Badge
+                  variant="outline"
+                  className="gap-1 text-emerald-600 dark:text-emerald-400"
+                >
                   <CheckCircle2Icon className="size-3" />
                   Saved
                 </Badge>
@@ -258,22 +312,74 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
             </div>
 
             <Badge
-              variant="outline"
-              className="gap-1.5 px-3 py-1 font-mono text-sm tabular-nums"
+              variant={
+                timerUrgency === "critical" || timerUrgency === "zero"
+                  ? "destructive"
+                  : "outline"
+              }
+              className={cn(
+                "gap-1.5 px-3 py-1 font-mono text-sm tabular-nums",
+                timerUrgency === "warning" &&
+                  "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+              )}
               aria-label="Time remaining"
             >
-              <ClockIcon className="size-3.5 text-primary" />
+              <ClockIcon className="size-3.5" />
               {formatCountdown(remainingMs)}
             </Badge>
+
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 rounded-xl"
+              disabled={isLocked}
+              onClick={() => setSubmitDialogOpen(true)}
+            >
+              <SendIcon className="size-3.5" />
+              Submit
+            </Button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
+        {timerUrgency === "zero" ? (
+          <Alert className="rounded-2xl border-destructive/50 bg-destructive/10 text-destructive">
+            <Loader2Icon className="animate-spin" />
+            <AlertTitle>Time is up</AlertTitle>
+            <AlertDescription>
+              Your answers are locked and your saved work is being submitted
+              automatically.
+            </AlertDescription>
+          </Alert>
+        ) : timerUrgency === "critical" ? (
+          <Alert variant="destructive" className="rounded-2xl">
+            <AlertTriangleIcon />
+            <AlertTitle>Less than 1 minute remaining</AlertTitle>
+            <AlertDescription>
+              Your attempt will lock and submit automatically when the timer
+              reaches 00:00.
+            </AlertDescription>
+          </Alert>
+        ) : timerUrgency === "warning" ? (
+          <Alert className="rounded-2xl border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200">
+            <AlertTriangleIcon />
+            <AlertTitle>Less than 5 minutes remaining</AlertTitle>
+            <AlertDescription>
+              Review your unanswered questions and submit before time runs out.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
         {saveStatus === "error" && saveErrorMessage && (
           <Alert variant="destructive" className="rounded-2xl">
             <AlertCircleIcon />
-            <AlertTitle>Answer not saved</AlertTitle>
+            <AlertTitle>
+              Answer not saved
+              {failedQuestions.length > 0
+                ? ` (${failedQuestions.map((fq) => `Question ${fq.questionOrder + 1}`).join(", ")})`
+                : ""}
+            </AlertTitle>
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
               <span>{saveErrorMessage}</span>
               <Button
@@ -281,7 +387,7 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
                 variant="outline"
                 size="sm"
                 className="rounded-xl"
-                onClick={retryFailedSaves}
+                onClick={() => void retryFailedSaves()}
               >
                 Retry save
               </Button>
@@ -299,6 +405,7 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
                   <QuestionComponent
                     question={activeQuestion}
                     value={answersByQuestion[activeQuestion.questionSnapshotId]}
+                    disabled={isLocked}
                     onChange={(nextPayload) =>
                       updateAnswer(activeQuestion, nextPayload)
                     }
@@ -344,7 +451,7 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
             <Card className="rounded-2xl border-border/70 bg-card/85 shadow-none">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-semibold">
-                  Questions
+                  Questions ({answeredCount}/{totalQuestions})
                 </CardTitle>
                 <CardDescription className="text-xs">
                   Jump directly to any question
@@ -381,6 +488,59 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
           </aside>
         </div>
       </main>
+
+      <AlertDialog open={submitDialogOpen} onOpenChange={setSubmitDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Submit assessment?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {unansweredCount > 0
+                ? `You have ${unansweredCount} unanswered ${
+                    unansweredCount === 1 ? "question" : "questions"
+                  } out of ${totalQuestions}. Once submitted, you cannot change your answers.`
+                : `All ${totalQuestions} questions are answered. Once submitted, you cannot change your answers.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {(submitError || failedQuestions.length > 0) && (
+            <Alert variant="destructive" className="rounded-xl">
+              <AlertCircleIcon />
+              <AlertTitle>Pending saves failed</AlertTitle>
+              <AlertDescription className="space-y-2">
+                <p>
+                  {submitError ??
+                    `Could not save ${failedQuestions
+                      .map((fq) => `Question ${fq.questionOrder + 1}`)
+                      .join(", ")}.`}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-lg"
+                  disabled={isSubmitting}
+                  onClick={() => void retryFailedSaves()}
+                >
+                  Retry failed saves
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isSubmitting}>Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              disabled={isSubmitting}
+              className="gap-1.5"
+              onClick={() => void submitAttempt()}
+            >
+              {isSubmitting && <Loader2Icon className="size-4 animate-spin" />}
+              Confirm Submit
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

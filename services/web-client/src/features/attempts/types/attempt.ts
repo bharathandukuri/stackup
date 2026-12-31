@@ -80,6 +80,68 @@ export interface SaveAnswerResult {
   savedAt: string
 }
 
+export interface AttemptSubmitResponse {
+  attemptId: string
+  status: AttemptStatus
+  submittedAt: string | null
+  finalizedAt: string | null
+}
+
+export interface AttemptStatusResponse {
+  attemptId: string
+  assessmentId: string
+  title: string
+  durationMinutes: number
+  status: AttemptStatus
+  startedAt: string
+  deadlineAt: string
+  serverTime: string
+  submittedAt: string | null
+  finalizedAt: string | null
+  resultReleaseAt: string | null
+  resultsReleased: boolean
+}
+
+export type AnswerGradingStatus = "PENDING" | "GRADED" | "UNGRADED"
+
+export interface ReviewOptionItem {
+  optionSnapshotId: string
+  optionOrder: number
+  labelMarkdown: string
+  correct: boolean
+}
+
+export interface ReviewQuestionItem {
+  questionSnapshotId: string
+  questionOrder: number
+  questionType: QuestionType
+  marks: number
+  negativeMarks: number
+  promptMarkdown: string
+  difficulty: McqDifficulty
+  selectionMode: McqSelectionMode
+  explanationMarkdown: string | null
+  options: ReviewOptionItem[]
+  candidateAnswer: McqAnswerPayload | null
+  gradingStatus: AnswerGradingStatus
+  marksAwarded: number | null
+}
+
+export interface AttemptReviewResponse {
+  attemptId: string
+  assessmentId: string
+  title: string
+  status: AttemptStatus
+  startedAt: string
+  deadlineAt: string
+  submittedAt: string | null
+  finalizedAt: string | null
+  resultReleaseAt: string | null
+  score: number
+  maxScore: number
+  questions: ReviewQuestionItem[]
+}
+
 export interface CandidateAssessmentSummary {
   assessmentId: string
   title: string

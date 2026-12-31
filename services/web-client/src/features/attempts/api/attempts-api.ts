@@ -1,5 +1,8 @@
 import type {
+  AttemptReviewResponse,
   AttemptSessionResponse,
+  AttemptStatusResponse,
+  AttemptSubmitResponse,
   CandidateAssessmentPage,
   SaveAnswerRequest,
   SaveAnswerResult,
@@ -42,6 +45,35 @@ export async function saveAnswerApi(
   const { data } = await apiClient.put<SaveAnswerResult>(
     `/attempts/${attemptId}/answers/${questionSnapshotId}`,
     payload,
+  )
+  return data
+}
+
+export async function submitAttemptApi(
+  attemptId: string,
+  sessionId: string,
+): Promise<AttemptSubmitResponse> {
+  const { data } = await apiClient.post<AttemptSubmitResponse>(
+    `/attempts/${attemptId}/submit`,
+    { sessionId },
+  )
+  return data
+}
+
+export async function getAttemptStatusApi(
+  attemptId: string,
+): Promise<AttemptStatusResponse> {
+  const { data } = await apiClient.get<AttemptStatusResponse>(
+    `/attempts/${attemptId}`,
+  )
+  return data
+}
+
+export async function getAttemptReviewApi(
+  attemptId: string,
+): Promise<AttemptReviewResponse> {
+  const { data } = await apiClient.get<AttemptReviewResponse>(
+    `/attempts/${attemptId}/review`,
   )
   return data
 }

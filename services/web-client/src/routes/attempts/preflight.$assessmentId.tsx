@@ -330,14 +330,36 @@ export function CandidatePreflightPage() {
                             ? "Not open yet"
                             : "Unavailable"}
                       </AlertTitle>
-                      <AlertDescription>
-                        {preflight.attemptStatus
-                          ? "This attempt is finalized and can no longer be started or resumed."
-                          : preflight.windowState === "UPCOMING"
-                            ? "This assessment has not opened yet. Your timer does not start from this page."
-                            : preflight.windowState === "ENDED"
-                              ? "This assessment window has ended."
-                              : "This assessment cannot be started right now."}
+                      <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          {preflight.attemptStatus
+                            ? "This attempt is finalized and can no longer be started or resumed."
+                            : preflight.windowState === "UPCOMING"
+                              ? "This assessment has not opened yet. Your timer does not start from this page."
+                              : preflight.windowState === "ENDED"
+                                ? "This assessment window has ended."
+                                : "This assessment cannot be started right now."}
+                        </span>
+                        {preflight.attemptId &&
+                          (preflight.attemptStatus === "SUBMITTED" ||
+                            preflight.attemptStatus === "EXPIRED" ||
+                            preflight.attemptStatus === "STOPPED") && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="rounded-xl"
+                              nativeButton={false}
+                              render={
+                                <Link
+                                  to="/attempts/$attemptId/review"
+                                  params={{ attemptId: preflight.attemptId }}
+                                />
+                              }
+                            >
+                              View Status / Review
+                            </Button>
+                          )}
                       </AlertDescription>
                     </Alert>
                   )}

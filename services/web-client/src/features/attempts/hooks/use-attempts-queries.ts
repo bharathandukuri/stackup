@@ -5,6 +5,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import {
+  getAttemptReviewApi,
+  getAttemptStatusApi,
   listCandidateAssessmentsApi,
   resumeAttemptApi,
   startAttemptApi,
@@ -38,5 +40,22 @@ export function useStartAttemptMutation() {
 export function useResumeAttemptMutation() {
   return useMutation({
     mutationFn: (attemptId: string) => resumeAttemptApi(attemptId),
+  })
+}
+
+export function useAttemptStatusQuery(attemptId: string) {
+  return useQuery({
+    queryKey: queryKeys.attempts.status(attemptId),
+    queryFn: () => getAttemptStatusApi(attemptId),
+    enabled: Boolean(attemptId),
+  })
+}
+
+export function useAttemptReviewQuery(attemptId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["attempts", "review", attemptId] as const,
+    queryFn: () => getAttemptReviewApi(attemptId),
+    enabled: enabled && Boolean(attemptId),
+    retry: false,
   })
 }
