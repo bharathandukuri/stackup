@@ -6,6 +6,8 @@ import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSnapshotRepository;
 import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
 import com.stackup.assessment_service.attempt.dto.AdminAttemptActionResult;
+import com.stackup.assessment_service.attempt.dto.AdminAttemptPageResponse;
+import com.stackup.assessment_service.attempt.dto.AdminAttemptSummaryResponse;
 import com.stackup.assessment_service.attempt.dto.AttemptSessionResponse;
 import com.stackup.assessment_service.attempt.dto.AttemptSessionResponse.SavedAnswerItem;
 import com.stackup.assessment_service.attempt.dto.AttemptSubmitResponse;
@@ -31,6 +33,8 @@ import com.stackup.assessment_service.user.model.Role;
 import com.stackup.assessment_service.user.model.User;
 import com.stackup.assessment_service.user.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -207,7 +211,7 @@ public class AttemptService {
             Attempt attempt = attemptRepository.findByIdForUpdate(attemptId)
                     .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
             if (!attempt.getUserId().equals(userId)) {
-                throw new AccessDeniedException("You do not have access to this attempt");
+                throw new ResourceNotFoundException("Attempt not found");
             }
 
             switch (attempt.getStatus()) {
@@ -280,7 +284,7 @@ public class AttemptService {
             Attempt attempt = attemptRepository.findByIdForShare(attemptId)
                     .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
             if (!attempt.getUserId().equals(userId)) {
-                throw new AccessDeniedException("You do not have access to this attempt");
+                throw new ResourceNotFoundException("Attempt not found");
             }
 
             switch (attempt.getStatus()) {
@@ -375,7 +379,7 @@ public class AttemptService {
                     .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
 
             if (!attempt.getUserId().equals(userId)) {
-                throw new AccessDeniedException("You do not have access to this attempt");
+                throw new ResourceNotFoundException("Attempt not found");
             }
 
             switch (attempt.getStatus()) {
@@ -614,6 +618,52 @@ public class AttemptService {
         });
     }
 
+    public AdminAttemptPageResponse listAssessmentAttempts(
+            UUID assessmentId,
+            int page,
+            int size,
+            AttemptStatus status,
+            String search) {
+        if (!assessmentRepository.existsById(assessmentId)) {
+            throw new ResourceNotFoundException("Assessment not found");
+        }
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Page<AttemptRepository.AdminAttemptSummaryRow> result = attemptRepository.findAdminAttemptsPage(
+                assessmentId,
+                status,
+                search,
+                PageRequest.of(safePage, safeSize));
+        List<AdminAttemptSummaryResponse> items = result.getContent().stream()
+                .map(row -> new AdminAttemptSummaryResponse(
+                        row.attemptId(),
+                        row.assessmentId(),
+                        row.userId(),
+                        row.candidateEmail(),
+                        row.attemptNumber(),
+                        row.status(),
+                        row.startedAt(),
+                        row.deadlineAt(),
+                        row.submittedAt(),
+                        row.finalizedAt(),
+                        row.terminatedAt(),
+                        row.terminatedBy(),
+                        row.terminationReason(),
+                        row.resetAt(),
+                        row.resetBy(),
+                        row.score(),
+                        row.maxScore()))
+                .toList();
+        return new AdminAttemptPageResponse(
+                items,
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages(),
+                result.hasNext(),
+                result.hasPrevious());
+    }
+
     public boolean expireAttemptIfPastGrace(UUID attemptId) {
         UUID assessmentId = attemptRepository.findAssessmentIdById(attemptId).orElse(null);
         if (assessmentId == null) {
@@ -720,6 +770,7 @@ public class AttemptService {
                 assessment.getEndsAt(),
                 attempt.getStartedAt(),
                 attempt.getDeadlineAt(),
+                clock.instant(),
                 attempt.getActiveSessionId(),
                 attempt.getSessionEpoch(),
                 attempt.getStatus(),

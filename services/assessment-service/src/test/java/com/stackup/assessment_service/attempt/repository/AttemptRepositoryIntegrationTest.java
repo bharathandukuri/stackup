@@ -27,6 +27,7 @@ import com.stackup.assessment_service.user.model.Role;
 import com.stackup.assessment_service.user.model.User;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -282,6 +283,49 @@ class AttemptRepositoryIntegrationTest extends AbstractIntegrationTest {
         attempt.setActiveSessionId(UUID.randomUUID());
         attempt.setSessionEpoch(1L);
         return attempt;
+    }
+
+    @Test
+    void findAdminAttemptsPageFiltersByStatusAndEscapedSearchAndPaginates() {
+        User u1 = saveCandidate("alpha_100%@example.com");
+        User u2 = saveCandidate("alphaX100Y@example.com");
+        User u3 = saveCandidate("beta@example.com");
+        Assessment assessment = savePublishedAssessment("Admin Page Quiz");
+
+        Attempt a1 = newAttempt(assessment.getId(), u1, 1, AttemptStatus.IN_PROGRESS);
+        attemptRepository.saveAndFlush(a1);
+
+        Attempt a2 = newAttempt(assessment.getId(), u2, 1, AttemptStatus.SUBMITTED);
+        a2.setActiveSessionId(null);
+        a2.setSubmittedAt(Instant.now());
+        a2.setFinalizedAt(Instant.now());
+        attemptRepository.saveAndFlush(a2);
+
+        Attempt a3 = newAttempt(assessment.getId(), u3, 1, AttemptStatus.IN_PROGRESS);
+        attemptRepository.saveAndFlush(a3);
+
+        // Escaped % and _ must match literally, not as wildcards
+        var literalPage = attemptRepository.findAdminAttemptsPage(
+                assessment.getId(), null, "alpha_100%", PageRequest.of(0, 10));
+        assertThat(literalPage.getTotalElements()).isEqualTo(1);
+        assertThat(literalPage.getContent().getFirst().candidateEmail()).isEqualTo("alpha_100%@example.com");
+
+        // Status filter
+        var submittedPage = attemptRepository.findAdminAttemptsPage(
+                assessment.getId(), AttemptStatus.SUBMITTED, null, PageRequest.of(0, 10));
+        assertThat(submittedPage.getTotalElements()).isEqualTo(1);
+        assertThat(submittedPage.getContent().getFirst().attemptId()).isEqualTo(a2.getId());
+
+        // Pagination
+        var page0 = attemptRepository.findAdminAttemptsPage(
+                assessment.getId(), null, null, PageRequest.of(0, 2));
+        var page1 = attemptRepository.findAdminAttemptsPage(
+                assessment.getId(), null, null, PageRequest.of(1, 2));
+        assertThat(page0.getTotalElements()).isEqualTo(3);
+        assertThat(page0.getContent()).hasSize(2);
+        assertThat(page0.hasNext()).isTrue();
+        assertThat(page1.getContent()).hasSize(1);
+        assertThat(page1.hasNext()).isFalse();
     }
 
     private UUID saveTopic(String name) {

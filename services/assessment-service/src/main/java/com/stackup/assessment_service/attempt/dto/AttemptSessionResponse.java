@@ -19,6 +19,7 @@ public record AttemptSessionResponse(
         Instant endsAt,
         Instant startedAt,
         Instant deadlineAt,
+        Instant serverTime,
         UUID sessionId,
         long sessionEpoch,
         AttemptStatus status,
