@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/bharathandukuri/stackup/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* add candidate invitations and assessment attempts ([#32](https://github.com/bharathandukuri/stackup/issues/32)) ([9859fa3](https://github.com/bharathandukuri/stackup/commit/9859fa3d376fad8047da2ff8a0a772ee9528bdfcf14cf06b8eac0c73a3f96a91))
+
 ## [0.7.0](https://github.com/bharathandukuri/stackup/compare/v0.6.0...v0.7.0) (2026-12-30)
 
 
