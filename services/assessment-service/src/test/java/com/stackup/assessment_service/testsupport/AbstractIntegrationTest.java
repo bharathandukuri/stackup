@@ -62,6 +62,7 @@ public abstract class AbstractIntegrationTest {
         userRepository.deleteAll();
         deleteKeysByPattern("auth:*");
         deleteKeysByPattern("rl:*");
+        deleteKeysByPattern("attempt:*");
         clearDirectory(Path.of(mediaProperties.storageDir()));
     }
 
