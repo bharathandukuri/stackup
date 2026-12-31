@@ -6,9 +6,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface TopicRepository extends JpaRepository<Topic, UUID> {
+
+    Optional<Topic> findBySlugIgnoreCase(String slug);
 
     List<Topic> findAllByOrderByDepthAscDisplayOrderAscNameAsc();
 

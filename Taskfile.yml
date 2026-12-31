@@ -32,6 +32,12 @@ tasks:
     cmds:
       - task --taskfile "{{.TASKFILE}}" --list
 
+  seed:
+    desc: Seed local dev data (pass -- --load for 500 load-test candidates)
+    dir: "{{.TASKFILE_DIR}}"
+    cmds:
+      - ./scripts/seed-local.sh {{.CLI_ARGS}}
+
   _check-prod-env:
     internal: true
     silent: true
