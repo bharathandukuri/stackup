@@ -39,10 +39,13 @@ import com.stackup.assessment_service.topic.repository.TopicRepository;
 import com.stackup.assessment_service.user.model.Role;
 import com.stackup.assessment_service.user.model.User;
 import com.stackup.assessment_service.user.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -92,6 +95,9 @@ public class LocalDevSeeder implements ApplicationRunner {
     private final TransactionTemplate transactionTemplate;
     private final int loadCandidates;
     private final String datasourceUrl;
+    private final boolean exitAfterRun;
+    @Autowired(required = false)
+    private ConfigurableApplicationContext applicationContext;
 
     public LocalDevSeeder(
             Environment environment,
@@ -111,7 +117,8 @@ public class LocalDevSeeder implements ApplicationRunner {
             AttemptScoringService scoringService,
             TransactionTemplate transactionTemplate,
             @Value("${app.seed.load-candidates:0}") int loadCandidates,
-            @Value("${spring.datasource.url:}") String datasourceUrl) {
+            @Value("${spring.datasource.url:}") String datasourceUrl,
+            @Value("${app.seed.exit-after-run:false}") boolean exitAfterRun) {
         this.environment = environment;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -130,6 +137,7 @@ public class LocalDevSeeder implements ApplicationRunner {
         this.transactionTemplate = transactionTemplate;
         this.loadCandidates = Math.max(0, loadCandidates);
         this.datasourceUrl = datasourceUrl;
+        this.exitAfterRun = exitAfterRun;
     }
 
     @Override
@@ -139,6 +147,10 @@ public class LocalDevSeeder implements ApplicationRunner {
         SeedSummary summary = transactionTemplate.execute(status -> seedAll());
         if (summary != null) {
             printSummary(summary);
+        }
+        if (exitAfterRun && applicationContext != null) {
+            int exitCode = SpringApplication.exit(applicationContext, () -> 0);
+            System.exit(exitCode);
         }
     }
 
@@ -159,16 +171,45 @@ public class LocalDevSeeder implements ApplicationRunner {
     private SeedSummary seedAll() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
-        // 1. Users
-        User admin = ensureUser(ADMIN_EMAIL, "Platform Admin", ADMIN_PASSWORD, Role.ADMIN);
-        User cand1 = ensureUser("candidate1@stackup.local", "Candidate One", CANDIDATE_PASSWORD, Role.CANDIDATE);
-        User cand2 = ensureUser("candidate2@stackup.local", "Candidate Two", CANDIDATE_PASSWORD, Role.CANDIDATE);
-        User cand3 = ensureUser("candidate3@stackup.local", "Candidate Three", CANDIDATE_PASSWORD, Role.CANDIDATE);
+        // 1. Users (encode candidate password once for fast 500-user load seeding)
+        User admin = ensureUser(ADMIN_EMAIL, "Platform Admin", passwordEncoder.encode(ADMIN_PASSWORD), Role.ADMIN);
+        String encodedCandidatePassword = passwordEncoder.encode(CANDIDATE_PASSWORD);
+        User cand1 = ensureUser("candidate1@stackup.local", "Candidate One", encodedCandidatePassword, Role.CANDIDATE);
+        User cand2 = ensureUser("candidate2@stackup.local", "Candidate Two", encodedCandidatePassword, Role.CANDIDATE);
+        User cand3 = ensureUser("candidate3@stackup.local", "Candidate Three", encodedCandidatePassword, Role.CANDIDATE);
 
         List<User> loadUsers = new ArrayList<>();
-        for (int i = 1; i <= loadCandidates; i++) {
-            String email = String.format("load-%03d@stackup.local", i);
-            loadUsers.add(ensureUser(email, "Load Candidate " + i, CANDIDATE_PASSWORD, Role.CANDIDATE));
+        if (loadCandidates > 0) {
+            List<String> loadEmails = new ArrayList<>(loadCandidates);
+            for (int i = 1; i <= loadCandidates; i++) {
+                loadEmails.add(String.format("load-%03d@stackup.local", i));
+            }
+            java.util.Map<String, User> existingByEmail = userRepository.findByLowerEmailIn(loadEmails)
+                    .stream()
+                    .collect(java.util.stream.Collectors.toMap(
+                            u -> u.getEmail().toLowerCase(Locale.ROOT),
+                            java.util.function.Function.identity()));
+            List<User> toCreate = new ArrayList<>();
+            for (int i = 0; i < loadCandidates; i++) {
+                String email = loadEmails.get(i);
+                User existing = existingByEmail.get(email);
+                if (existing != null) {
+                    loadUsers.add(existing);
+                } else {
+                    User u = new User();
+                    u.setEmail(email);
+                    u.setFullName("Load Candidate " + (i + 1));
+                    u.setPasswordHash(encodedCandidatePassword);
+                    u.setRole(Role.CANDIDATE);
+                    u.setEmailVerified(true);
+                    u.setEnabled(true);
+                    toCreate.add(u);
+                }
+            }
+            if (!toCreate.isEmpty()) {
+                loadUsers.addAll(userRepository.saveAll(toCreate));
+                userRepository.flush();
+            }
         }
 
         // 2. Topics
@@ -350,9 +391,32 @@ public class LocalDevSeeder implements ApplicationRunner {
                 ensureSentInvitation(assessment.getId(), c.getEmail(), admin.getId(), now);
             }
         }
-        for (User loadUser : loadUsers) {
-            ensureSentInvitation(liveAssessment.getId(), loadUser.getEmail(), admin.getId(), now);
-            ensureSentInvitation(quickAssessment.getId(), loadUser.getEmail(), admin.getId(), now);
+        if (!loadUsers.isEmpty()) {
+            List<String> loadEmails = loadUsers.stream().map(User::getEmail).toList();
+            for (Assessment target : List.of(liveAssessment, quickAssessment)) {
+                java.util.Set<String> alreadyInvited = invitationRepository
+                        .findByAssessmentIdAndLowerEmailIn(target.getId(), loadEmails)
+                        .stream()
+                        .map(inv -> inv.getEmail().toLowerCase(Locale.ROOT))
+                        .collect(java.util.stream.Collectors.toSet());
+                List<AssessmentInvitation> toInvite = new ArrayList<>();
+                for (String email : loadEmails) {
+                    if (!alreadyInvited.contains(email)) {
+                        AssessmentInvitation inv = new AssessmentInvitation();
+                        inv.setAssessmentId(target.getId());
+                        inv.setEmail(email);
+                        inv.setInvitedBy(admin.getId());
+                        inv.setInvitedAt(now);
+                        inv.setDeliveryStatus(InvitationDeliveryStatus.SENT);
+                        inv.setLastSentAt(now);
+                        toInvite.add(inv);
+                    }
+                }
+                if (!toInvite.isEmpty()) {
+                    invitationRepository.saveAll(toInvite);
+                    invitationRepository.flush();
+                }
+            }
         }
 
         // 7. Attempts
@@ -394,12 +458,12 @@ public class LocalDevSeeder implements ApplicationRunner {
                 finishedScores);
     }
 
-    private User ensureUser(String email, String fullName, String rawPassword, Role role) {
+    private User ensureUser(String email, String fullName, String encodedPassword, Role role) {
         return userRepository.findByEmailIgnoreCase(email).orElseGet(() -> {
             User user = new User();
             user.setEmail(email);
             user.setFullName(fullName);
-            user.setPasswordHash(passwordEncoder.encode(rawPassword));
+            user.setPasswordHash(encodedPassword);
             user.setRole(role);
             user.setEmailVerified(true);
             user.setEnabled(true);

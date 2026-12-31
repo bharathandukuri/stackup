@@ -40,4 +40,4 @@ export ATTEMPT_EXPIRY_ENABLED=false
 export ATTEMPT_STOP_RECOVERY_ENABLED=false
 
 ./services/assessment-service/mvnw -f services/assessment-service/pom.xml spring-boot:run \
-  -Dspring-boot.run.arguments="--spring.main.web-application-type=none --app.seed.enabled=true --app.seed.load-candidates=${LOAD_CANDIDATES}"
+  -Dspring-boot.run.arguments="--spring.main.web-application-type=none --app.seed.enabled=true --app.seed.exit-after-run=true --app.seed.load-candidates=${LOAD_CANDIDATES}"

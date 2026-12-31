@@ -18,6 +18,9 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
 
     Optional<User> findByEmailIgnoreCase(String email);
 
+    @Query("SELECT u FROM User u WHERE LOWER(u.email) IN :emails")
+    List<User> findByLowerEmailIn(@Param("emails") Collection<String> emails);
+
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByRole(Role role);

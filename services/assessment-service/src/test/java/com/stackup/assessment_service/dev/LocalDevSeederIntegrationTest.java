@@ -94,7 +94,8 @@ class LocalDevSeederIntegrationTest extends AbstractIntegrationTest {
                 scoringService,
                 transactionTemplate,
                 loadCandidates,
-                dbUrl);
+                dbUrl,
+                false);
     }
 
     @Test
