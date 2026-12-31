@@ -7,6 +7,7 @@ import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.model.AssessmentWindowState;
 import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSnapshotRepository;
 import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
+import com.stackup.assessment_service.attempt.dto.AdminAttemptDetailResponse;
 import com.stackup.assessment_service.attempt.dto.AttemptPreflightResponse;
 import com.stackup.assessment_service.attempt.dto.AttemptReviewResponse;
 import com.stackup.assessment_service.attempt.dto.AttemptReviewResponse.ReviewOptionItem;
@@ -267,13 +268,65 @@ public class CandidateAttemptReadService {
                     "Results are not available until the assessment ends");
         }
 
+        List<ReviewQuestionItem> questions = buildReviewQuestionItems(assessment.getId(), attempt.getId());
+
+        return new AttemptReviewResponse(
+                attempt.getId(),
+                assessment.getId(),
+                assessment.getTitle(),
+                attempt.getStatus(),
+                attempt.getStartedAt(),
+                attempt.getDeadlineAt(),
+                attempt.getSubmittedAt(),
+                attempt.getFinalizedAt(),
+                resultReleaseAt,
+                attempt.getScore(),
+                attempt.getMaxScore(),
+                questions);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminAttemptDetailResponse getAdminAttemptDetail(UUID assessmentId, UUID attemptId) {
+        Attempt attempt = attemptRepository.findById(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
+        if (!attempt.getAssessmentId().equals(assessmentId)) {
+            throw new ResourceNotFoundException("Attempt not found");
+        }
+        String candidateName = userRepository.findById(attempt.getUserId())
+                .map(User::getFullName)
+                .orElse(null);
+
+        List<ReviewQuestionItem> questions = buildReviewQuestionItems(assessmentId, attempt.getId());
+        return new AdminAttemptDetailResponse(
+                attempt.getId(),
+                attempt.getAssessmentId(),
+                attempt.getUserId(),
+                attempt.getCandidateEmail(),
+                candidateName,
+                attempt.getAttemptNumber(),
+                attempt.getStatus(),
+                attempt.getStartedAt(),
+                attempt.getDeadlineAt(),
+                attempt.getSubmittedAt(),
+                attempt.getFinalizedAt(),
+                attempt.getTerminatedAt(),
+                attempt.getTerminatedBy(),
+                attempt.getTerminationReason(),
+                attempt.getResetAt(),
+                attempt.getResetBy(),
+                attempt.getScore(),
+                attempt.getMaxScore(),
+                questions);
+    }
+
+    private List<ReviewQuestionItem> buildReviewQuestionItems(UUID assessmentId, UUID attemptId) {
         List<AssessmentQuestionSnapshot> snapshots =
-                snapshotRepository.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
-        Map<UUID, AttemptAnswer> answersByQuestion = attemptAnswerRepository.findByAttemptId(attempt.getId())
+                snapshotRepository.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(assessmentId);
+        Map<UUID, AttemptAnswer> answersByQuestion = attemptAnswerRepository.findByAttemptId(attemptId)
                 .stream()
                 .collect(Collectors.toMap(AttemptAnswer::getQuestionSnapshotId, Function.identity()));
 
-        List<ReviewQuestionItem> questions = snapshots.stream()
+        return snapshots.stream()
                 .map(snap -> {
                     AttemptAnswer ans = answersByQuestion.get(snap.getId());
                     JsonNode candidatePayload = ans != null
@@ -281,7 +334,7 @@ public class CandidateAttemptReadService {
                             : null;
                     AnswerGradingStatus gradingStatus = ans != null
                             ? ans.getGradingStatus()
-                            : AnswerGradingStatus.GRADED;
+                            : AnswerGradingStatus.PENDING;
                     BigDecimal marksAwarded = ans != null
                             ? ans.getMarksAwarded()
                             : BigDecimal.ZERO.setScale(2);
@@ -311,20 +364,6 @@ public class CandidateAttemptReadService {
                             marksAwarded);
                 })
                 .toList();
-
-        return new AttemptReviewResponse(
-                attempt.getId(),
-                assessment.getId(),
-                assessment.getTitle(),
-                attempt.getStatus(),
-                attempt.getStartedAt(),
-                attempt.getDeadlineAt(),
-                attempt.getSubmittedAt(),
-                attempt.getFinalizedAt(),
-                resultReleaseAt,
-                attempt.getScore(),
-                attempt.getMaxScore(),
-                questions);
     }
 
     private User loadVerifiedNonAdminUser(UUID userId) {

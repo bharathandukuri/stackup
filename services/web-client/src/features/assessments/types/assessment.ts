@@ -80,6 +80,7 @@ export interface AssessmentDetail {
   endsAt: string | null
   publishedAt: string | null
   archivedAt: string | null
+  stoppedAt?: string | null
   lockVersion: number
   hasUnpublishedQuestions: boolean
   activeInvitationCount?: number

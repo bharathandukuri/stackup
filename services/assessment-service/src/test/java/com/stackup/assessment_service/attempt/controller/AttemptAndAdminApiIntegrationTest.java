@@ -402,6 +402,107 @@ class AttemptAndAdminApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.canResume").value(false));
     }
 
+    @Test
+    void adminMonitoringIncludesNotStartedDetailViewCsvFormulaEscapingAndBlocksResetAfterWindowEnds()
+            throws Exception {
+        User admin = createUser("mon-admin@example.com", Role.ADMIN);
+        User cand1 = createUser("mon-c1@example.com", Role.CANDIDATE);
+        User candNotStarted = createUser("mon-notstarted@example.com", Role.CANDIDATE);
+        candNotStarted.setFullName("=CMD('calc')");
+        userRepository.saveAndFlush(candNotStarted);
+
+        String adminToken = jwtService.generateAccessToken(admin);
+        String candToken = jwtService.generateAccessToken(cand1);
+
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        AssessmentResponse quiz = createAndPublish(
+                admin.getId(), "Monitoring Quiz", 30,
+                now.minusSeconds(60), now.plusSeconds(3600));
+        invitationService.inviteCandidates(
+                quiz.id(), List.of(cand1.getEmail(), candNotStarted.getEmail()), admin.getId());
+
+        // cand1 starts and submits
+        MvcResult startRes = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(quiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse sess = objectMapper.readValue(
+                startRes.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        UUID q1Id = sess.paper().questions().getFirst().questionSnapshotId();
+        UUID optId = sess.paper().questions().getFirst().options().getFirst().optionSnapshotId();
+
+        mockMvc.perform(put("/attempts/{id}/answers/{q}", sess.attemptId(), q1Id)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveAnswerRequest(
+                                sess.sessionId(), 1L, QuestionType.MCQ,
+                                objectMapper.readTree("{\"selectedOptionIds\":[\"" + optId + "\"]}")))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/attempts/{id}/submit", sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SubmitAttemptRequest(sess.sessionId()))))
+                .andExpect(status().isOk());
+
+        // Admin-only checks on detail and CSV export
+        mockMvc.perform(get("/assessments/{id}/attempts/{aid}", quiz.id(), sess.attemptId()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/assessments/{id}/attempts/{aid}", quiz.id(), sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/assessments/{id}/attempts/export", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isForbidden());
+
+        // List includes both SUBMITTED and NOT_STARTED with counts
+        mockMvc.perform(get("/assessments/{id}/attempts", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.submittedCount").value(1))
+                .andExpect(jsonPath("$.notStartedCount").value(1));
+
+        // Filter by NOT_STARTED includes candidate name
+        mockMvc.perform(get("/assessments/{id}/attempts", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .param("status", "NOT_STARTED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].candidateEmail").value(candNotStarted.getEmail()))
+                .andExpect(jsonPath("$.items[0].candidateName").value("=CMD('calc')"))
+                .andExpect(jsonPath("$.items[0].status").value("NOT_STARTED"));
+
+        // Admin views candidate answers
+        mockMvc.perform(get("/assessments/{id}/attempts/{aid}", quiz.id(), sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.candidateEmail").value(cand1.getEmail()))
+                .andExpect(jsonPath("$.score").value(2.00))
+                .andExpect(jsonPath("$.questions[0].explanationMarkdown").value("SECRET_EXPLANATION"));
+
+        // CSV export includes NOT_STARTED and escapes formula prefixes (=CMD -> '=CMD)
+        MvcResult csvRes = mockMvc.perform(get("/assessments/{id}/attempts/export", quiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String csv = csvRes.getResponse().getContentAsString();
+        assertThat(csv).contains("Candidate Email,Candidate Name,Attempt #,Status");
+        assertThat(csv).contains("NOT_STARTED");
+        assertThat(csv).contains("\"'=CMD('calc')\"");
+
+        // Once assessment window ends, reset is blocked with 409 ASSESSMENT_NOT_LIVE
+        jdbcTemplate.update(
+                "UPDATE assessments SET ends_at = NOW() - INTERVAL '1 minute' WHERE id = ?",
+                quiz.id());
+        mockMvc.perform(post("/assessments/{id}/attempts/{aid}/reset", quiz.id(), sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSESSMENT_NOT_LIVE"));
+    }
+
     private static void assertNoPreReleaseSecrets(String rawJson) {
         assertThat(rawJson)
                 .doesNotContain("\"score\"")

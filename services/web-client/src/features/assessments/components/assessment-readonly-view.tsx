@@ -25,6 +25,7 @@ import {
   AssessmentActionDialog,
   type PendingAssessmentAction,
 } from "@/features/assessments/components/assessment-action-dialog"
+import { AssessmentAttemptsPanel } from "@/features/assessments/components/assessment-attempts-panel"
 import { AssessmentInvitationsPanel } from "@/features/assessments/components/assessment-invitations-panel"
 import {
   useArchiveAssessmentMutation,
@@ -450,6 +451,8 @@ export function AssessmentReadonlyView({
           })}
         </CardContent>
       </Card>
+
+      <AssessmentAttemptsPanel assessment={assessment} />
 
       <AssessmentActionDialog
         action={pendingAction}

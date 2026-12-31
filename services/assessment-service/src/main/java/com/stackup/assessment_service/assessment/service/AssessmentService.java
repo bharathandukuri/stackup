@@ -546,6 +546,7 @@ public class AssessmentService {
                 assessment.getEndsAt(),
                 assessment.getPublishedAt(),
                 assessment.getArchivedAt(),
+                assessment.getStoppedAt(),
                 resolvedLockVersion,
                 hasUnpublished,
                 activeInvitationCount,

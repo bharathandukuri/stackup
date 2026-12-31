@@ -9,6 +9,13 @@ public record AdminAttemptPageResponse(
         long totalElements,
         int totalPages,
         boolean hasNext,
-        boolean hasPrevious
+        boolean hasPrevious,
+        long notStartedCount,
+        long inProgressCount,
+        long submittedCount,
+        long expiredCount,
+        long stoppedCount,
+        long terminatedCount,
+        long resetCount
 ) {
 }
