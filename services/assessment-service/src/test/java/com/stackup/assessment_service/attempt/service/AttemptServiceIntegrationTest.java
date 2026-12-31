@@ -15,6 +15,7 @@ import com.stackup.assessment_service.attempt.model.Attempt;
 import com.stackup.assessment_service.attempt.model.AttemptStatus;
 import com.stackup.assessment_service.attempt.model.QuestionType;
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepository;
+import com.stackup.assessment_service.attempt.repository.AssessmentStopMarkerRepository;
 import com.stackup.assessment_service.attempt.repository.AttemptAnswerRepository;
 import com.stackup.assessment_service.attempt.repository.AttemptRepository;
 import com.stackup.assessment_service.auth.exception.EmailNotVerifiedException;
@@ -71,6 +72,9 @@ class AttemptServiceIntegrationTest extends AbstractIntegrationTest {
     private AssessmentInvitationRepository invitationRepository;
 
     @Autowired
+    private AssessmentStopMarkerRepository stopMarkerRepository;
+
+    @Autowired
     private AssessmentQuestionSnapshotRepository snapshotRepository;
 
     @Autowired
@@ -99,6 +103,7 @@ class AttemptServiceIntegrationTest extends AbstractIntegrationTest {
                 userRepository,
                 assessmentRepository,
                 invitationRepository,
+                stopMarkerRepository,
                 snapshotRepository,
                 attemptRepository,
                 attemptAnswerRepository,

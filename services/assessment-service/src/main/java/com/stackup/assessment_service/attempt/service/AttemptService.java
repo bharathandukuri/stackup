@@ -5,16 +5,20 @@ import com.stackup.assessment_service.assessment.model.AssessmentQuestionSnapsho
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSnapshotRepository;
 import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
+import com.stackup.assessment_service.attempt.dto.AdminAttemptActionResult;
 import com.stackup.assessment_service.attempt.dto.AttemptSessionResponse;
 import com.stackup.assessment_service.attempt.dto.AttemptSessionResponse.SavedAnswerItem;
 import com.stackup.assessment_service.attempt.dto.AttemptSubmitResponse;
 import com.stackup.assessment_service.attempt.dto.SanitizedAssessmentPaper;
 import com.stackup.assessment_service.attempt.dto.SaveAnswerResult;
+import com.stackup.assessment_service.attempt.dto.StopAssessmentResult;
+import com.stackup.assessment_service.attempt.model.AssessmentStopMarker;
 import com.stackup.assessment_service.attempt.model.Attempt;
 import com.stackup.assessment_service.attempt.model.AttemptAnswer;
 import com.stackup.assessment_service.attempt.model.AttemptStatus;
 import com.stackup.assessment_service.attempt.model.QuestionType;
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepository;
+import com.stackup.assessment_service.attempt.repository.AssessmentStopMarkerRepository;
 import com.stackup.assessment_service.attempt.repository.AttemptAnswerRepository;
 import com.stackup.assessment_service.attempt.repository.AttemptAnswerRepositoryCustom.UpsertAnswerOutcome;
 import com.stackup.assessment_service.attempt.repository.AttemptRepository;
@@ -50,6 +54,7 @@ public class AttemptService {
     private final UserRepository userRepository;
     private final AssessmentRepository assessmentRepository;
     private final AssessmentInvitationRepository invitationRepository;
+    private final AssessmentStopMarkerRepository stopMarkerRepository;
     private final AssessmentQuestionSnapshotRepository snapshotRepository;
     private final AttemptRepository attemptRepository;
     private final AttemptAnswerRepository attemptAnswerRepository;
@@ -63,6 +68,7 @@ public class AttemptService {
             UserRepository userRepository,
             AssessmentRepository assessmentRepository,
             AssessmentInvitationRepository invitationRepository,
+            AssessmentStopMarkerRepository stopMarkerRepository,
             AssessmentQuestionSnapshotRepository snapshotRepository,
             AttemptRepository attemptRepository,
             AttemptAnswerRepository attemptAnswerRepository,
@@ -74,6 +80,7 @@ public class AttemptService {
         this.userRepository = userRepository;
         this.assessmentRepository = assessmentRepository;
         this.invitationRepository = invitationRepository;
+        this.stopMarkerRepository = stopMarkerRepository;
         this.snapshotRepository = snapshotRepository;
         this.attemptRepository = attemptRepository;
         this.attemptAnswerRepository = attemptAnswerRepository;
@@ -86,6 +93,9 @@ public class AttemptService {
 
     public AttemptSessionResponse startAttempt(UUID userId, UUID assessmentId) {
         User user = loadVerifiedNonAdminUser(userId);
+        if (stopMarkerRepository.existsById(assessmentId)) {
+            throw new ConflictException(ErrorCode.ASSESSMENT_STOPPED, "This assessment has been stopped");
+        }
         try {
             return executeStartInTx(user, assessmentId);
         } catch (DataIntegrityViolationException ex) {
@@ -180,6 +190,9 @@ public class AttemptService {
         loadVerifiedNonAdminUser(userId);
         UUID assessmentId = attemptRepository.findAssessmentIdById(attemptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
+        if (stopMarkerRepository.existsById(assessmentId)) {
+            throw new ConflictException(ErrorCode.ASSESSMENT_STOPPED, "This assessment has been stopped");
+        }
 
         TxOutcome<AttemptSessionData> outcome = transactionTemplate.execute(status -> {
             Assessment assessment = assessmentRepository.findByIdForShare(assessmentId)
@@ -250,6 +263,9 @@ public class AttemptService {
         loadVerifiedNonAdminUser(userId);
         UUID assessmentId = attemptRepository.findAssessmentIdById(attemptId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
+        if (stopMarkerRepository.existsById(assessmentId)) {
+            throw new ConflictException(ErrorCode.ASSESSMENT_STOPPED, "This assessment has been stopped");
+        }
 
         TxOutcome<SaveAnswerResult> outcome = transactionTemplate.execute(status -> {
             Assessment assessment = assessmentRepository.findByIdForShare(assessmentId)
@@ -384,7 +400,7 @@ public class AttemptService {
                         ErrorCode.ATTEMPT_EXPIRED,
                         "Your attempt has expired");
                 case IN_PROGRESS -> {
-                    if (assessment.getStoppedAt() != null) {
+                    if (assessment.getStoppedAt() != null || stopMarkerRepository.existsById(assessmentId)) {
                         throw new ConflictException(
                                 ErrorCode.ASSESSMENT_STOPPED,
                                 "This assessment has been stopped");
@@ -418,18 +434,204 @@ public class AttemptService {
         return outcome.value();
     }
 
-    private void finalizeAttemptAsExpiredIfStillInProgress(UUID assessmentId, UUID attemptId) {
+    public StopAssessmentResult stopAssessment(UUID assessmentId, UUID adminId, long expectedLockVersion) {
+        Instant now = clock.instant();
+        // Phase 1: Validate via non-locking read and commit the lightweight stop marker first so
+        // new candidate saves/starts/resumes bail out immediately without starving Phase 2's FOR UPDATE.
         transactionTemplate.executeWithoutResult(status -> {
-            assessmentRepository.findByIdForShare(assessmentId);
+            Assessment preview = assessmentRepository.findById(assessmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
+            if (preview.getStatus() != AssessmentStatus.PUBLISHED) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_INVALID_STATE,
+                        "Only published assessments can be stopped");
+            }
+            if (preview.getStoppedAt() != null) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "This assessment has already been stopped");
+            }
+            if (preview.getLockVersion() != expectedLockVersion) {
+                throw new ConflictException(
+                        ErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                        "Assessment was modified by another user; please reload and try again");
+            }
+            stopMarkerRepository.markStoppingIfPublished(assessmentId, now, adminId);
+        });
+
+        // Phase 2: Acquire FOR UPDATE on the assessment, set stopped_at from the marker, then lock and score all IN_PROGRESS attempts.
+        return transactionTemplate.execute(status -> {
+            Assessment assessment = assessmentRepository.findByIdForUpdate(assessmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
+            if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_INVALID_STATE,
+                        "Only published assessments can be stopped");
+            }
+            if (assessment.getStoppedAt() != null) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "This assessment has already been stopped");
+            }
+            if (assessment.getLockVersion() != expectedLockVersion) {
+                throw new ConflictException(
+                        ErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                        "Assessment was modified by another user; please reload and try again");
+            }
+
+            AssessmentStopMarker marker = stopMarkerRepository.findById(assessmentId).orElse(null);
+            Instant effectiveStoppedAt = marker != null ? marker.getStoppingAt() : now;
+            UUID effectiveStoppedBy = marker != null ? marker.getStoppedBy() : adminId;
+            return finalizeStopLocked(assessment, effectiveStoppedAt, effectiveStoppedBy);
+        });
+    }
+
+    public boolean completePendingStop(UUID assessmentId) {
+        return Boolean.TRUE.equals(transactionTemplate.execute(status -> {
+            Assessment assessment = assessmentRepository.findByIdForUpdate(assessmentId).orElse(null);
+            if (assessment == null
+                    || assessment.getStatus() != AssessmentStatus.PUBLISHED
+                    || assessment.getStoppedAt() != null) {
+                return false;
+            }
+            AssessmentStopMarker marker = stopMarkerRepository.findById(assessmentId).orElse(null);
+            if (marker == null) {
+                return false;
+            }
+            finalizeStopLocked(assessment, marker.getStoppingAt(), marker.getStoppedBy());
+            return true;
+        }));
+    }
+
+    private StopAssessmentResult finalizeStopLocked(
+            Assessment assessment,
+            Instant stoppedAt,
+            UUID stoppedBy) {
+        assessment.setStoppedAt(stoppedAt);
+        assessment.setStoppedBy(stoppedBy);
+        Assessment saved = assessmentRepository.saveAndFlush(assessment);
+
+        List<Attempt> inProgress = attemptRepository.findAllInProgressByAssessmentIdForUpdate(assessment.getId());
+        if (!inProgress.isEmpty()) {
+            List<AssessmentQuestionSnapshot> snapshots =
+                    snapshotRepository.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(assessment.getId());
+            for (Attempt attempt : inProgress) {
+                scoreAndFinalizeWithSnapshots(attempt, snapshots, AttemptStatus.STOPPED, null, stoppedAt);
+            }
+        }
+
+        return new StopAssessmentResult(
+                saved.getId(),
+                saved.getStoppedAt(),
+                inProgress.size(),
+                saved.getLockVersion());
+    }
+
+    public AdminAttemptActionResult removeCandidate(
+            UUID assessmentId,
+            UUID attemptId,
+            UUID adminId,
+            String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Termination reason is required");
+        }
+        String trimmedReason = reason.trim();
+
+        return transactionTemplate.execute(status -> {
+            assessmentRepository.findByIdForShare(assessmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
+
+            Attempt attempt = attemptRepository.findByIdForUpdate(attemptId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
+            if (!attempt.getAssessmentId().equals(assessmentId)) {
+                throw new ResourceNotFoundException("Attempt not found");
+            }
+            if (attempt.getStatus() == AttemptStatus.TERMINATED) {
+                throw new ConflictException(
+                        ErrorCode.ATTEMPT_TERMINATED,
+                        "Candidate attempt has already been terminated");
+            }
+            if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
+                throw new ConflictException(
+                        ErrorCode.ATTEMPT_ALREADY_FINALIZED,
+                        "Only in-progress attempts can be terminated");
+            }
+
+            Instant now = clock.instant();
+            attempt.setTerminatedAt(now);
+            attempt.setTerminatedBy(adminId);
+            attempt.setTerminationReason(trimmedReason);
+            scoreAndFinalize(attempt, AttemptStatus.TERMINATED, null, now);
+            return toAdminActionResult(attempt);
+        });
+    }
+
+    public AdminAttemptActionResult resetAttempt(UUID assessmentId, UUID attemptId, UUID adminId) {
+        return transactionTemplate.execute(status -> {
+            Assessment assessment = assessmentRepository.findByIdForShare(assessmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
+            if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_INVALID_STATE,
+                        "Only attempts on published assessments can be reset");
+            }
+            if (assessment.getStoppedAt() != null || stopMarkerRepository.existsById(assessmentId)) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "Cannot reset an attempt on a stopped assessment");
+            }
+
+            Attempt attempt = attemptRepository.findByIdForUpdate(attemptId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
+            if (!attempt.getAssessmentId().equals(assessmentId)) {
+                throw new ResourceNotFoundException("Attempt not found");
+            }
+            if (attempt.getStatus() == AttemptStatus.RESET) {
+                throw new ConflictException(
+                        ErrorCode.ATTEMPT_ALREADY_FINALIZED,
+                        "Attempt has already been reset");
+            }
+
+            Instant now = clock.instant();
+            if (attempt.getFinalizedAt() == null) {
+                attempt.setFinalizedAt(now);
+            }
+            attempt.setStatus(AttemptStatus.RESET);
+            attempt.setActiveSessionId(null);
+            attempt.setResetAt(now);
+            attempt.setResetBy(adminId);
+            Attempt saved = attemptRepository.saveAndFlush(attempt);
+            return toAdminActionResult(saved);
+        });
+    }
+
+    public boolean expireAttemptIfPastGrace(UUID attemptId) {
+        UUID assessmentId = attemptRepository.findAssessmentIdById(attemptId).orElse(null);
+        if (assessmentId == null) {
+            return false;
+        }
+        return Boolean.TRUE.equals(finalizeAttemptAsExpiredIfStillInProgress(assessmentId, attemptId));
+    }
+
+    private boolean finalizeAttemptAsExpiredIfStillInProgress(UUID assessmentId, UUID attemptId) {
+        return Boolean.TRUE.equals(transactionTemplate.execute(status -> {
+            Assessment assessment = assessmentRepository.findByIdForShare(assessmentId).orElse(null);
+            if (assessment == null
+                    || assessment.getStoppedAt() != null
+                    || stopMarkerRepository.existsById(assessmentId)) {
+                return false;
+            }
             Attempt attempt = attemptRepository.findByIdForUpdate(attemptId).orElse(null);
             if (attempt == null || attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
-                return;
+                return false;
             }
             Instant now = clock.instant();
             if (isPastGraceDeadline(now, attempt.getDeadlineAt())) {
                 finalizeAsExpired(attempt, now);
+                return true;
             }
-        });
+            return false;
+        }));
     }
 
     private void finalizeAsExpired(Attempt attempt, Instant now) {
@@ -443,6 +645,15 @@ public class AttemptService {
             Instant finalizedAt) {
         List<AssessmentQuestionSnapshot> snapshots =
                 snapshotRepository.findWithOptionsByAssessmentIdOrderByQuestionOrderAsc(attempt.getAssessmentId());
+        scoreAndFinalizeWithSnapshots(attempt, snapshots, targetStatus, submittedAt, finalizedAt);
+    }
+
+    private void scoreAndFinalizeWithSnapshots(
+            Attempt attempt,
+            List<AssessmentQuestionSnapshot> snapshots,
+            AttemptStatus targetStatus,
+            Instant submittedAt,
+            Instant finalizedAt) {
         List<AttemptAnswer> existingAnswers = attemptAnswerRepository.findByAttemptId(attempt.getId());
 
         AttemptScoreSummary summary = scoringService.scoreAttempt(snapshots, existingAnswers);
@@ -455,6 +666,22 @@ public class AttemptService {
         attempt.setScore(summary.totalScore());
         attempt.setMaxScore(summary.maxScore());
         attemptRepository.saveAndFlush(attempt);
+    }
+
+    private static AdminAttemptActionResult toAdminActionResult(Attempt attempt) {
+        return new AdminAttemptActionResult(
+                attempt.getId(),
+                attempt.getAssessmentId(),
+                attempt.getUserId(),
+                attempt.getStatus(),
+                attempt.getFinalizedAt(),
+                attempt.getTerminatedAt(),
+                attempt.getTerminatedBy(),
+                attempt.getTerminationReason(),
+                attempt.getResetAt(),
+                attempt.getResetBy(),
+                attempt.getScore(),
+                attempt.getMaxScore());
     }
 
     private List<SavedAnswerItem> loadSavedAnswers(UUID attemptId) {

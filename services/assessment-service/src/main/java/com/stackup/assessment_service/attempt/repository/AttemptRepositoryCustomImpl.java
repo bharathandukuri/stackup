@@ -22,11 +22,15 @@ public class AttemptRepositoryCustomImpl implements AttemptRepositoryCustom {
     @Override
     public List<UUID> findExpiredInProgressIds(Instant graceCutoff, int limit) {
         String sql = """
-                SELECT id
-                FROM attempts
-                WHERE status = 'IN_PROGRESS'
-                  AND deadline_at <= :graceCutoff
-                ORDER BY deadline_at ASC, id ASC
+                SELECT a.id
+                FROM attempts a
+                JOIN assessments s ON s.id = a.assessment_id
+                LEFT JOIN assessment_stop_markers m ON m.assessment_id = a.assessment_id
+                WHERE a.status = 'IN_PROGRESS'
+                  AND a.deadline_at <= :graceCutoff
+                  AND s.stopped_at IS NULL
+                  AND m.assessment_id IS NULL
+                ORDER BY a.deadline_at ASC, a.id ASC
                 LIMIT :limit
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()

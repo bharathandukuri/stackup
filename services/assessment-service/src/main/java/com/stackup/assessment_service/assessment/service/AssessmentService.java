@@ -27,6 +27,7 @@ import com.stackup.assessment_service.assessment.repository.AssessmentRepository
 import com.stackup.assessment_service.assessment.repository.AssessmentRepositoryCustom.DraftQuestionCommand;
 import com.stackup.assessment_service.assessment.repository.AssessmentSummaryRow;
 import com.stackup.assessment_service.attempt.repository.AssessmentInvitationRepository;
+import com.stackup.assessment_service.attempt.repository.AssessmentStopMarkerRepository;
 import com.stackup.assessment_service.attempt.repository.InvitationEmailOutboxRepository;
 import com.stackup.assessment_service.common.exception.ConflictException;
 import com.stackup.assessment_service.common.exception.ErrorCode;
@@ -88,6 +89,7 @@ public class AssessmentService {
     private final MediaDeletionService mediaDeletionService;
     private final AssessmentAttemptGuard attemptGuard;
     private final AssessmentInvitationRepository invitationRepository;
+    private final AssessmentStopMarkerRepository stopMarkerRepository;
     private final InvitationEmailOutboxRepository outboxRepository;
     private final TransactionTemplate transactionTemplate;
 
@@ -103,6 +105,7 @@ public class AssessmentService {
             MediaDeletionService mediaDeletionService,
             AssessmentAttemptGuard attemptGuard,
             AssessmentInvitationRepository invitationRepository,
+            AssessmentStopMarkerRepository stopMarkerRepository,
             InvitationEmailOutboxRepository outboxRepository,
             PlatformTransactionManager transactionManager) {
         this.assessmentRepository = assessmentRepository;
@@ -115,6 +118,7 @@ public class AssessmentService {
         this.mediaDeletionService = mediaDeletionService;
         this.attemptGuard = attemptGuard;
         this.invitationRepository = invitationRepository;
+        this.stopMarkerRepository = stopMarkerRepository;
         this.outboxRepository = outboxRepository;
         this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
@@ -392,6 +396,12 @@ public class AssessmentService {
                         "Only published assessments can be unpublished");
             }
             verifyLockVersion(assessment, request.lockVersion());
+
+            if (assessment.getStoppedAt() != null || stopMarkerRepository.existsById(id)) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "Cannot unpublish a stopped assessment");
+            }
 
             if (attemptGuard.hasAttempts(id)) {
                 throw new ConflictException(
