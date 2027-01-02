@@ -63,6 +63,7 @@ export function AssessmentActionDialog({
         confirmLabel: "Confirm",
         pendingLabel: "Applying...",
         isDestructive: false,
+        icon: <Trash2Icon />,
       }
     }
 
@@ -74,6 +75,7 @@ export function AssessmentActionDialog({
           confirmLabel: "Delete assessment",
           pendingLabel: "Deleting...",
           isDestructive: true,
+          icon: <Trash2Icon />,
         }
       case "unpublish":
         return {
@@ -82,6 +84,7 @@ export function AssessmentActionDialog({
           confirmLabel: "Unpublish",
           pendingLabel: "Unpublishing...",
           isDestructive: false,
+          icon: <RotateCcwIcon />,
         }
       case "archive":
         return {
@@ -90,6 +93,7 @@ export function AssessmentActionDialog({
           confirmLabel: "Archive permanently",
           pendingLabel: "Archiving...",
           isDestructive: true,
+          icon: <ArchiveIcon />,
         }
       case "release-results":
         return {
@@ -98,6 +102,7 @@ export function AssessmentActionDialog({
           confirmLabel: "Release results",
           pendingLabel: "Releasing...",
           isDestructive: false,
+          icon: <EyeIcon />,
         }
     }
   }, [action])
@@ -113,15 +118,7 @@ export function AssessmentActionDialog({
                 : "bg-primary/10 text-primary"
             }
           >
-            {action?.type === "archive" ? (
-              <ArchiveIcon />
-            ) : action?.type === "unpublish" ? (
-              <RotateCcwIcon />
-            ) : action?.type === "release-results" ? (
-              <EyeIcon />
-            ) : (
-              <Trash2Icon />
-            )}
+            {copy.icon}
           </AlertDialogMedia>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           <AlertDialogDescription>{copy.description}</AlertDialogDescription>

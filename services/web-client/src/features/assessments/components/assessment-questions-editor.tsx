@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input"
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer"
 import { AssessmentMcqPickerDialog } from "@/features/assessments/components/assessment-mcq-picker-dialog"
 import { assessmentQuestionItemSchema } from "@/features/assessments/schemas/assessment-schemas"
-import { summarizeQuestionPrompt } from "@/features/assessments/utils/assessment-schedule"
+import { summarizeQuestionPrompt } from "@/features/assessments/utils/question-prompt"
 import type {
   McqDifficulty,
   McqSelectionMode,

@@ -184,7 +184,7 @@ function SubmissionSummaryCard({
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <ClockIcon className="size-3.5 shrink-0" />
                 <span>
-                  Reveal time:{" "}
+                  Result release time:{" "}
                   <span className="font-medium text-foreground">
                     {formatInTimeZone(
                       statusData.resultReleaseAt,

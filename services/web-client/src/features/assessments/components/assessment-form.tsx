@@ -157,6 +157,23 @@ function areQuestionsEqual(
   return true
 }
 
+function extractFirstFieldError(
+  errors: readonly unknown[] | undefined,
+): string | undefined {
+  const firstError = errors?.[0]
+  if (typeof firstError === "string") {
+    return firstError
+  }
+  if (
+    firstError &&
+    typeof firstError === "object" &&
+    "message" in firstError
+  ) {
+    return String((firstError as { message?: unknown }).message)
+  }
+  return undefined
+}
+
 function buildInitialValues(
   mode: "create" | "edit",
   initialAssessment?: AssessmentDetail | null,
@@ -774,15 +791,7 @@ export function AssessmentForm({
                 errors: state.fieldMeta.endsAt?.errors,
               })}
               children={({ startsAt, endsAt, durationMinutes, errors }) => {
-                const firstError = errors?.[0]
-                const errorMessage =
-                  typeof firstError === "string"
-                    ? firstError
-                    : firstError &&
-                        typeof firstError === "object" &&
-                        "message" in firstError
-                      ? String((firstError as { message?: unknown }).message)
-                      : undefined
+                const errorMessage = extractFirstFieldError(errors)
                 return (
                   <AssessmentScheduleFields
                     startsAt={startsAt}
@@ -876,22 +885,9 @@ export function AssessmentForm({
                       <form.Field
                         name="resultsReleaseAt"
                         children={(releaseField) => {
-                          const firstReleaseError =
-                            releaseField.state.meta.errors?.[0]
-                          const releaseErrorMessage =
-                            typeof firstReleaseError === "string"
-                              ? firstReleaseError
-                              : firstReleaseError &&
-                                  typeof firstReleaseError === "object" &&
-                                  "message" in firstReleaseError
-                                ? String(
-                                    (
-                                      firstReleaseError as {
-                                        message?: unknown
-                                      }
-                                    ).message,
-                                  )
-                                : undefined
+                          const releaseErrorMessage = extractFirstFieldError(
+                            releaseField.state.meta.errors,
+                          )
                           return (
                             <div className="max-w-md space-y-2 pt-1">
                               <BoundDateTimePicker

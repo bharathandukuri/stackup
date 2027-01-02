@@ -119,11 +119,7 @@ public class CandidateAttemptReadService {
                     AttemptStateFlags flags = computeAttemptStateFlags(activeAttempt, windowState, stopped, now);
                     ReleaseResolution release = activeAttempt != null
                             ? resolveAttemptRelease(
-                                    row.resultReleasePolicy(),
-                                    row.endsAt(),
-                                    row.stoppedAt(),
-                                    row.resultsReleaseAt(),
-                                    row.resultsReleasedAt(),
+                                    ReleaseSchedule.from(row),
                                     activeAttempt.getStatus(),
                                     activeAttempt.getFinalizedAt(),
                                     now)
@@ -227,11 +223,7 @@ public class CandidateAttemptReadService {
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
         Instant now = clock.instant();
         ReleaseResolution release = resolveAttemptRelease(
-                assessment.getResultReleasePolicy(),
-                assessment.getEndsAt(),
-                assessment.getStoppedAt(),
-                assessment.getResultsReleaseAt(),
-                assessment.getResultsReleasedAt(),
+                ReleaseSchedule.from(assessment),
                 attempt.getStatus(),
                 attempt.getFinalizedAt(),
                 now);
@@ -284,11 +276,7 @@ public class CandidateAttemptReadService {
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
         Instant now = clock.instant();
         ReleaseResolution release = resolveAttemptRelease(
-                assessment.getResultReleasePolicy(),
-                assessment.getEndsAt(),
-                assessment.getStoppedAt(),
-                assessment.getResultsReleaseAt(),
-                assessment.getResultsReleasedAt(),
+                ReleaseSchedule.from(assessment),
                 attempt.getStatus(),
                 attempt.getFinalizedAt(),
                 now);
@@ -396,12 +384,8 @@ public class CandidateAttemptReadService {
                 .toList();
     }
 
-    static ReleaseResolution resolveAttemptRelease(
-            ResultReleasePolicy policy,
-            Instant endsAt,
-            Instant stoppedAt,
-            Instant resultsReleaseAt,
-            Instant resultsReleasedAt,
+    private static ReleaseResolution resolveAttemptRelease(
+            ReleaseSchedule schedule,
             AttemptStatus attemptStatus,
             Instant attemptFinalizedAt,
             Instant now) {
@@ -413,20 +397,48 @@ public class CandidateAttemptReadService {
         }
 
         Instant effectiveReleaseAt;
-        if (stoppedAt != null) {
-            effectiveReleaseAt = stoppedAt;
-        } else if (resultsReleasedAt != null) {
-            effectiveReleaseAt = resultsReleasedAt;
+        if (schedule.stoppedAt() != null) {
+            effectiveReleaseAt = schedule.stoppedAt();
+        } else if (schedule.resultsReleasedAt() != null) {
+            effectiveReleaseAt = schedule.resultsReleasedAt();
         } else {
-            ResultReleasePolicy effectivePolicy = policy != null ? policy : ResultReleasePolicy.AFTER_WINDOW_ENDS;
+            ResultReleasePolicy effectivePolicy = schedule.policy() != null
+                    ? schedule.policy()
+                    : ResultReleasePolicy.AFTER_WINDOW_ENDS;
             effectiveReleaseAt = switch (effectivePolicy) {
                 case IMMEDIATELY_ON_SUBMIT -> attemptFinalizedAt;
-                case SCHEDULED_AT -> resultsReleaseAt;
-                case AFTER_WINDOW_ENDS -> endsAt;
+                case SCHEDULED_AT -> schedule.resultsReleaseAt();
+                case AFTER_WINDOW_ENDS -> schedule.endsAt();
             };
         }
         boolean released = effectiveReleaseAt != null && !now.isBefore(effectiveReleaseAt);
         return new ReleaseResolution(effectiveReleaseAt, released);
+    }
+
+    private record ReleaseSchedule(
+            ResultReleasePolicy policy,
+            Instant endsAt,
+            Instant stoppedAt,
+            Instant resultsReleaseAt,
+            Instant resultsReleasedAt) {
+
+        static ReleaseSchedule from(Assessment assessment) {
+            return new ReleaseSchedule(
+                    assessment.getResultReleasePolicy(),
+                    assessment.getEndsAt(),
+                    assessment.getStoppedAt(),
+                    assessment.getResultsReleaseAt(),
+                    assessment.getResultsReleasedAt());
+        }
+
+        static ReleaseSchedule from(CandidateInvitationRow row) {
+            return new ReleaseSchedule(
+                    row.resultReleasePolicy(),
+                    row.endsAt(),
+                    row.stoppedAt(),
+                    row.resultsReleaseAt(),
+                    row.resultsReleasedAt());
+        }
     }
 
     record ReleaseResolution(Instant resultReleaseAt, boolean resultsReleased) {

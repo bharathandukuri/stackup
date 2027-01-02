@@ -17,10 +17,8 @@ import {
 } from "@/components/ui/card"
 import type { DraftAssessmentQuestionItem } from "@/features/assessments/components/assessment-questions-editor"
 import type { ResultReleasePolicy } from "@/features/assessments/types/assessment"
-import {
-  evaluatePublishReadiness,
-  summarizeQuestionPrompt,
-} from "@/features/assessments/utils/assessment-schedule"
+import { evaluatePublishReadiness } from "@/features/assessments/utils/assessment-schedule"
+import { summarizeQuestionPrompt } from "@/features/assessments/utils/question-prompt"
 
 export interface AssessmentPublishChecklistProps {
   startsAt: string | null

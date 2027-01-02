@@ -186,19 +186,17 @@ public class AssessmentService {
 
     public AssessmentResponse createAssessment(CreateAssessmentRequest request, UUID actorUserId) {
         return executeInTxWithDeadlockRetry(() -> {
-            validateDraftSchedule(request.startsAt(), request.endsAt(), request.durationMinutes());
-            ResultReleasePolicy releasePolicy = resolvePolicy(request.resultReleasePolicy());
-            validateReleasePolicy(releasePolicy, request.resultsReleaseAt(), request.endsAt());
-
             Assessment assessment = new Assessment();
-            assessment.setTitle(request.title().trim());
-            assessment.setDescription(trimToNull(request.description()));
-            assessment.setInstructionsMarkdown(trimToNullIfBlank(request.instructionsMarkdown()));
-            assessment.setDurationMinutes(request.durationMinutes());
-            assessment.setStartsAt(request.startsAt());
-            assessment.setEndsAt(request.endsAt());
-            assessment.setResultReleasePolicy(releasePolicy);
-            assessment.setResultsReleaseAt(request.resultsReleaseAt());
+            applyDraftScheduleAndRelease(
+                    assessment,
+                    request.title(),
+                    request.description(),
+                    request.instructionsMarkdown(),
+                    request.durationMinutes(),
+                    request.startsAt(),
+                    request.endsAt(),
+                    request.resultReleasePolicy(),
+                    request.resultsReleaseAt());
             assessment.setStatus(AssessmentStatus.DRAFT);
             assessment.setCreatedBy(actorUserId);
 
@@ -216,18 +214,16 @@ public class AssessmentService {
                         "Only draft assessments can be edited");
             }
             verifyLockVersion(assessment, request.lockVersion());
-            validateDraftSchedule(request.startsAt(), request.endsAt(), request.durationMinutes());
-            ResultReleasePolicy releasePolicy = resolvePolicy(request.resultReleasePolicy());
-            validateReleasePolicy(releasePolicy, request.resultsReleaseAt(), request.endsAt());
-
-            assessment.setTitle(request.title().trim());
-            assessment.setDescription(trimToNull(request.description()));
-            assessment.setInstructionsMarkdown(trimToNullIfBlank(request.instructionsMarkdown()));
-            assessment.setDurationMinutes(request.durationMinutes());
-            assessment.setStartsAt(request.startsAt());
-            assessment.setEndsAt(request.endsAt());
-            assessment.setResultReleasePolicy(releasePolicy);
-            assessment.setResultsReleaseAt(request.resultsReleaseAt());
+            applyDraftScheduleAndRelease(
+                    assessment,
+                    request.title(),
+                    request.description(),
+                    request.instructionsMarkdown(),
+                    request.durationMinutes(),
+                    request.startsAt(),
+                    request.endsAt(),
+                    request.resultReleasePolicy(),
+                    request.resultsReleaseAt());
 
             Assessment saved = assessmentRepository.saveAndFlush(assessment);
             return buildDetailResponse(saved, saved.getLockVersion());
@@ -665,6 +661,30 @@ public class AssessmentService {
             throw new IllegalArgumentException("End time must be in the future");
         }
         validateDraftSchedule(startsAt, endsAt, durationMinutes);
+    }
+
+    private static void applyDraftScheduleAndRelease(
+            Assessment assessment,
+            String title,
+            String description,
+            String instructionsMarkdown,
+            int durationMinutes,
+            Instant startsAt,
+            Instant endsAt,
+            ResultReleasePolicy rawPolicy,
+            Instant resultsReleaseAt) {
+        validateDraftSchedule(startsAt, endsAt, durationMinutes);
+        ResultReleasePolicy releasePolicy = resolvePolicy(rawPolicy);
+        validateReleasePolicy(releasePolicy, resultsReleaseAt, endsAt);
+
+        assessment.setTitle(title.trim());
+        assessment.setDescription(trimToNull(description));
+        assessment.setInstructionsMarkdown(trimToNullIfBlank(instructionsMarkdown));
+        assessment.setDurationMinutes(durationMinutes);
+        assessment.setStartsAt(startsAt);
+        assessment.setEndsAt(endsAt);
+        assessment.setResultReleasePolicy(releasePolicy);
+        assessment.setResultsReleaseAt(resultsReleaseAt);
     }
 
     private static ResultReleasePolicy resolvePolicy(ResultReleasePolicy policy) {

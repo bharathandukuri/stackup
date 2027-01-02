@@ -45,8 +45,8 @@ import {
   formatInTimeZone,
   formatResultReleasePolicyLabel,
   getLocalTimeZone,
-  summarizeQuestionPrompt,
 } from "@/features/assessments/utils/assessment-schedule"
+import { summarizeQuestionPrompt } from "@/features/assessments/utils/question-prompt"
 import {
   API_ERROR_CODES,
   formatRateLimitMessage,
@@ -197,7 +197,8 @@ export function AssessmentReadonlyView({
       setActionError(message)
       setPageError(message)
       setIsConflictError(
-        parsed.code === API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT,
+        parsed.code === API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT ||
+          parsed.status === 409,
       )
       notify.error("Action failed", { description: message })
     }

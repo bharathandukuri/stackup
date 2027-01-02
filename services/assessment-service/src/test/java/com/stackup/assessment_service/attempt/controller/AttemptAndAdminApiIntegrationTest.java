@@ -696,6 +696,22 @@ class AttemptAndAdminApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
 
+        // 1b. UPCOMING published assessment rejects release-results with 409
+        AssessmentResponse upcomingQuiz = createAndPublishWithPolicy(
+                admin.getId(),
+                "Manual Release Upcoming",
+                15,
+                now.plusSeconds(600),
+                now.plusSeconds(3600),
+                ResultReleasePolicy.SCHEDULED_AT,
+                now.plusSeconds(7200));
+        mockMvc.perform(post("/assessments/{id}/release-results", upcomingQuiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(upcomingQuiz.lockVersion()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
+
         // Publish scheduled assessment
         AssessmentResponse publishedLive = createAndPublishWithPolicy(
                 admin.getId(),
