@@ -63,6 +63,16 @@ public class Assessment {
     @Column(name = "stopped_by")
     private UUID stoppedBy;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "result_release_policy", nullable = false, length = 30)
+    private ResultReleasePolicy resultReleasePolicy = ResultReleasePolicy.AFTER_WINDOW_ENDS;
+
+    @Column(name = "results_release_at")
+    private Instant resultsReleaseAt;
+
+    @Column(name = "results_released_at")
+    private Instant resultsReleasedAt;
+
     @Version
     @Column(name = "lock_version", nullable = false)
     private long lockVersion = 0L;

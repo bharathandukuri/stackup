@@ -59,10 +59,6 @@ function AdminAssessmentsPage() {
               {localTimeZone}
             </Badge>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Create assessment drafts, manage schedules, and oversee publishing
-            lifecycle.
-          </p>
         </div>
 
         <Button

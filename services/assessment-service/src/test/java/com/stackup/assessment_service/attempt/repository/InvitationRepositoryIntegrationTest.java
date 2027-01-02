@@ -143,6 +143,8 @@ class InvitationRepositoryIntegrationTest extends AbstractIntegrationTest {
                 PageRequest.of(0, 10));
         assertThat(page.getTotalElements()).isEqualTo(1);
         assertThat(page.getContent().getFirst().assessmentId()).isEqualTo(published.getId());
+        assertThat(page.getContent().getFirst().resultReleasePolicy())
+                .isEqualTo(com.stackup.assessment_service.assessment.model.ResultReleasePolicy.AFTER_WINDOW_ENDS);
 
         Optional<CandidatePreflightRow> preflight = invitationRepository.findCandidatePreflight(
                 published.getId(), "cand@example.com");

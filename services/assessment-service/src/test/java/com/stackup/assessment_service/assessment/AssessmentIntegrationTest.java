@@ -365,6 +365,107 @@ class AssessmentIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
     }
 
+    @Test
+    void resultReleasePolicyDefaultsPersistsAndValidatesScheduleBoundaries() throws Exception {
+        String adminJwt = createUserAndJwt("assess-policy-admin@example.com", Role.ADMIN);
+        UUID topicId = createTopic(adminJwt, "Policy Topic");
+        JsonNode mcq = createMcq(adminJwt, topicId, "Policy Question", McqStatus.PUBLISHED, null, null);
+        UUID mcqId = UUID.fromString(mcq.get("id").asString());
+
+        // 1. Default policy is AFTER_WINDOW_ENDS with null timestamps
+        JsonNode defaultDraft = createAssessment(adminJwt, new CreateAssessmentRequest(
+                "Default Policy Quiz", "Desc", null, 30, null, null));
+        assertThat(defaultDraft.path("resultReleasePolicy").asString()).isEqualTo("AFTER_WINDOW_ENDS");
+        assertThat(defaultDraft.path("resultsReleaseAt").isNull()).isTrue();
+        assertThat(defaultDraft.path("resultsReleasedAt").isNull()).isTrue();
+
+        UUID assessmentId = UUID.fromString(defaultDraft.get("id").asString());
+        long version = defaultDraft.get("lockVersion").asLong();
+
+        Instant start = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Instant end = start.plus(2, ChronoUnit.HOURS);
+
+        // 2. SCHEDULED_AT requires resultsReleaseAt
+        mockMvc.perform(put("/assessments/{id}", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Default Policy Quiz",
+                                "durationMinutes", 30,
+                                "startsAt", start.toString(),
+                                "endsAt", end.toString(),
+                                "resultReleasePolicy", "SCHEDULED_AT",
+                                "lockVersion", version))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        // 3. SCHEDULED_AT rejects resultsReleaseAt earlier than endsAt
+        mockMvc.perform(put("/assessments/{id}", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Default Policy Quiz",
+                                "durationMinutes", 30,
+                                "startsAt", start.toString(),
+                                "endsAt", end.toString(),
+                                "resultReleasePolicy", "SCHEDULED_AT",
+                                "resultsReleaseAt", end.minusSeconds(60).toString(),
+                                "lockVersion", version))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        // 4. Non-scheduled policy rejects custom resultsReleaseAt
+        mockMvc.perform(put("/assessments/{id}", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Default Policy Quiz",
+                                "durationMinutes", 30,
+                                "startsAt", start.toString(),
+                                "endsAt", end.toString(),
+                                "resultReleasePolicy", "IMMEDIATELY_ON_SUBMIT",
+                                "resultsReleaseAt", end.plusSeconds(60).toString(),
+                                "lockVersion", version))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        // 5. Valid SCHEDULED_AT >= endsAt persists through update and publish
+        Instant scheduledReveal = end.plus(2, ChronoUnit.HOURS);
+        MvcResult updatedRes = mockMvc.perform(put("/assessments/{id}", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Scheduled Policy Quiz",
+                                "durationMinutes", 30,
+                                "startsAt", start.toString(),
+                                "endsAt", end.toString(),
+                                "resultReleasePolicy", "SCHEDULED_AT",
+                                "resultsReleaseAt", scheduledReveal.toString(),
+                                "lockVersion", version))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultReleasePolicy").value("SCHEDULED_AT"))
+                .andExpect(jsonPath("$.resultsReleaseAt").value(scheduledReveal.toString()))
+                .andExpect(jsonPath("$.resultsReleasedAt").isEmpty())
+                .andReturn();
+        version = objectMapper.readTree(updatedRes.getResponse().getContentAsString()).get("lockVersion").asLong();
+
+        JsonNode withQ = replaceQuestions(
+                adminJwt,
+                assessmentId,
+                version,
+                List.of(new AssessmentQuestionItemRequest(mcqId, new BigDecimal("2.00"), BigDecimal.ZERO)));
+        version = withQ.get("lockVersion").asLong();
+
+        mockMvc.perform(post("/assessments/{id}/publish", assessmentId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(version))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.resultReleasePolicy").value("SCHEDULED_AT"))
+                .andExpect(jsonPath("$.resultsReleaseAt").value(scheduledReveal.toString()));
+    }
+
     private UUID createTopic(String jwt, String name) throws Exception {
         MvcResult res = mockMvc.perform(post("/topics")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)

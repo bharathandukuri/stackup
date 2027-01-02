@@ -170,6 +170,21 @@ public class AssessmentController {
         return ResponseEntity.ok(assessmentService.archiveAssessment(id, request));
     }
 
+    @PostMapping("/{id}/release-results")
+    @RateLimit(
+            name = "assessments-admin-write",
+            algorithm = RateLimitAlgorithm.SLIDING_WINDOW,
+            limit = 30,
+            window = 1,
+            unit = ChronoUnit.MINUTES,
+            failMode = RateLimitFailMode.FAIL_CLOSED,
+            keyResolver = UserOrIpKeyResolver.class)
+    public ResponseEntity<AssessmentResponse> releaseResultsNow(
+            @PathVariable UUID id,
+            @Valid @RequestBody AssessmentActionRequest request) {
+        return ResponseEntity.ok(assessmentService.releaseResultsNow(id, request));
+    }
+
     @DeleteMapping("/{id}")
     @RateLimit(
             name = "assessments-admin-write",

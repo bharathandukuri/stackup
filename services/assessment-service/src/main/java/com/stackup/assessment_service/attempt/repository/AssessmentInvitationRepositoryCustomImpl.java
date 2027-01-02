@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.attempt.repository;
 
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -165,7 +166,11 @@ public class AssessmentInvitationRepositoryCustomImpl implements AssessmentInvit
                     a.duration_minutes,
                     a.starts_at,
                     a.ends_at,
-                    i.invited_at
+                    i.invited_at,
+                    a.result_release_policy,
+                    a.results_release_at,
+                    a.results_released_at,
+                    a.stopped_at
                 """ + baseFrom + """
                 ORDER BY
                     CASE
@@ -182,6 +187,9 @@ public class AssessmentInvitationRepositoryCustomImpl implements AssessmentInvit
             OffsetDateTime startsAt = rs.getObject("starts_at", OffsetDateTime.class);
             OffsetDateTime endsAt = rs.getObject("ends_at", OffsetDateTime.class);
             OffsetDateTime invitedAt = rs.getObject("invited_at", OffsetDateTime.class);
+            OffsetDateTime resultsReleaseAt = rs.getObject("results_release_at", OffsetDateTime.class);
+            OffsetDateTime resultsReleasedAt = rs.getObject("results_released_at", OffsetDateTime.class);
+            OffsetDateTime stoppedAt = rs.getObject("stopped_at", OffsetDateTime.class);
             return new CandidateInvitationRow(
                     rs.getObject("assessment_id", UUID.class),
                     rs.getString("title"),
@@ -189,7 +197,11 @@ public class AssessmentInvitationRepositoryCustomImpl implements AssessmentInvit
                     rs.getInt("duration_minutes"),
                     startsAt != null ? startsAt.toInstant() : null,
                     endsAt != null ? endsAt.toInstant() : null,
-                    invitedAt.toInstant());
+                    invitedAt.toInstant(),
+                    ResultReleasePolicy.valueOf(rs.getString("result_release_policy")),
+                    resultsReleaseAt != null ? resultsReleaseAt.toInstant() : null,
+                    resultsReleasedAt != null ? resultsReleasedAt.toInstant() : null,
+                    stoppedAt != null ? stoppedAt.toInstant() : null);
         });
 
         return new PageImpl<>(rows, pageable, totalElements);

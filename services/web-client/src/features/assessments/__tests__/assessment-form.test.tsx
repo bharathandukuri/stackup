@@ -900,4 +900,83 @@ describe("AssessmentForm", () => {
       ),
     ).toBeTruthy()
   })
+
+  it("defaults Result Release Policy to After Assessment Closes, validates SCHEDULED_AT >= endsAt, and submits selected policy", async () => {
+    mockCreateAssessment.mockImplementation(async (input) =>
+      makeDraftDetail({
+        id: "assess-policy-new",
+        title: input.title,
+        durationMinutes: input.durationMinutes,
+        startsAt: input.startsAt ?? null,
+        endsAt: input.endsAt ?? null,
+        resultReleasePolicy: input.resultReleasePolicy ?? "AFTER_WINDOW_ENDS",
+        resultsReleaseAt: input.resultsReleaseAt ?? null,
+        resultsReleasedAt: null,
+        questions: [],
+        lockVersion: 0,
+      }),
+    )
+
+    renderWithTheme(<AssessmentForm mode="create" />)
+
+    // Default policy is After Assessment Closes
+    const afterClosesRadio = screen.getByRole("radio", {
+      name: /After Assessment Closes/i,
+    })
+    expect(afterClosesRadio.getAttribute("aria-checked")).toBe("true")
+
+    fireEvent.change(screen.getByLabelText(/^Title/i), {
+      target: { value: "Policy Draft Exam" },
+    })
+
+    // Set schedule window on today's date: 09:00 to 11:00
+    fireEvent.change(screen.getByLabelText("Start time"), {
+      target: { value: "09:00" },
+    })
+    fireEvent.change(screen.getByLabelText("End time"), {
+      target: { value: "11:00" },
+    })
+
+    // Select Custom Date & Time without setting reveal timestamp -> inline validation blocks submit
+    fireEvent.click(
+      screen.getByRole("radio", { name: /Custom Date & Time/i }),
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Save draft/i }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Result release time is required/i),
+      ).toBeTruthy()
+    })
+    expect(mockCreateAssessment).not.toHaveBeenCalled()
+
+    // Set reveal timestamp earlier than endsAt (10:00 < 11:00) -> inline validation blocks submit
+    fireEvent.change(screen.getByLabelText("Result release time"), {
+      target: { value: "10:00" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /Save draft/i }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/must not be earlier than end time/i),
+      ).toBeTruthy()
+    })
+    expect(mockCreateAssessment).not.toHaveBeenCalled()
+
+    // Fix reveal timestamp to 13:00 (>= 11:00) -> submits SCHEDULED_AT + resultsReleaseAt
+    fireEvent.change(screen.getByLabelText("Result release time"), {
+      target: { value: "13:00" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /Save draft/i }))
+
+    await waitFor(() => {
+      expect(mockCreateAssessment).toHaveBeenCalledTimes(1)
+    })
+    const firstCall = mockCreateAssessment.mock.calls[0]?.[0]
+    expect(firstCall?.resultReleasePolicy).toBe("SCHEDULED_AT")
+    expect(firstCall?.resultsReleaseAt).toBeTruthy()
+    expect(Date.parse(firstCall!.resultsReleaseAt!)).toBeGreaterThan(
+      Date.parse(firstCall!.endsAt!),
+    )
+  })
 })

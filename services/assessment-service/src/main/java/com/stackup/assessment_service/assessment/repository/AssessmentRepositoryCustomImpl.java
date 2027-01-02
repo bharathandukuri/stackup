@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.assessment.repository;
 
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.mcq.model.McqDifficulty;
 import com.stackup.assessment_service.mcq.model.McqSelectionMode;
 import com.stackup.assessment_service.mcq.model.McqStatus;
@@ -88,6 +89,9 @@ public class AssessmentRepositoryCustomImpl implements AssessmentRepositoryCusto
                     a.ends_at,
                     a.published_at,
                     a.archived_at,
+                    a.result_release_policy,
+                    a.results_release_at,
+                    a.results_released_at,
                     a.lock_version,
                     a.created_at,
                     a.updated_at,
@@ -109,6 +113,8 @@ public class AssessmentRepositoryCustomImpl implements AssessmentRepositoryCusto
             OffsetDateTime endsAt = rs.getObject("ends_at", OffsetDateTime.class);
             OffsetDateTime publishedAt = rs.getObject("published_at", OffsetDateTime.class);
             OffsetDateTime archivedAt = rs.getObject("archived_at", OffsetDateTime.class);
+            OffsetDateTime resultsReleaseAt = rs.getObject("results_release_at", OffsetDateTime.class);
+            OffsetDateTime resultsReleasedAt = rs.getObject("results_released_at", OffsetDateTime.class);
             return new AssessmentSummaryRow(
                     rs.getObject("id", UUID.class),
                     rs.getString("title"),
@@ -118,6 +124,9 @@ public class AssessmentRepositoryCustomImpl implements AssessmentRepositoryCusto
                     endsAt != null ? endsAt.toInstant() : null,
                     publishedAt != null ? publishedAt.toInstant() : null,
                     archivedAt != null ? archivedAt.toInstant() : null,
+                    ResultReleasePolicy.valueOf(rs.getString("result_release_policy")),
+                    resultsReleaseAt != null ? resultsReleaseAt.toInstant() : null,
+                    resultsReleasedAt != null ? resultsReleasedAt.toInstant() : null,
                     rs.getInt("question_count"),
                     rs.getBigDecimal("total_marks"),
                     rs.getLong("lock_version"),

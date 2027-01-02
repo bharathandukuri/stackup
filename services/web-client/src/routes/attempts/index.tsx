@@ -179,7 +179,7 @@ export function CandidateAssessmentsPage() {
                           />
                         }
                       >
-                        View Status / Review
+                        {item.resultsReleased ? "View Results" : "View Submission"}
                         <ArrowRightIcon className="size-3.5" />
                       </Button>
                     ) : (

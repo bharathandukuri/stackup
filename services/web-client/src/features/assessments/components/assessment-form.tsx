@@ -25,11 +25,11 @@ import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { AssessmentPublishChecklist } from "@/features/assessments/components/assessment-publish-checklist"
@@ -38,7 +38,10 @@ import {
   type DraftAssessmentQuestionItem,
   validateQuestionItems,
 } from "@/features/assessments/components/assessment-questions-editor"
-import { AssessmentScheduleFields } from "@/features/assessments/components/assessment-schedule-fields"
+import {
+  AssessmentScheduleFields,
+  BoundDateTimePicker,
+} from "@/features/assessments/components/assessment-schedule-fields"
 import {
   useCreateAssessmentMutation,
   usePublishAssessmentMutation,
@@ -52,6 +55,7 @@ import {
 import type {
   AssessmentDetail,
   AssessmentQuestionItemInput,
+  ResultReleasePolicy,
 } from "@/features/assessments/types/assessment"
 import { getLocalTimeZone } from "@/features/assessments/utils/assessment-schedule"
 import {
@@ -68,6 +72,8 @@ interface NormalizedDetails {
   durationMinutes: number
   startsAt: string | null
   endsAt: string | null
+  resultReleasePolicy: ResultReleasePolicy
+  resultsReleaseAt: string | null
 }
 
 interface PersistedBaseline {
@@ -89,6 +95,11 @@ function normalizeDetails(values: AssessmentFormValues): NormalizedDetails {
     durationMinutes: values.durationMinutes,
     startsAt: values.startsAt,
     endsAt: values.endsAt,
+    resultReleasePolicy: values.resultReleasePolicy,
+    resultsReleaseAt:
+      values.resultReleasePolicy === "SCHEDULED_AT"
+        ? values.resultsReleaseAt
+        : null,
   }
 }
 
@@ -111,7 +122,9 @@ function areDetailsEqual(a: NormalizedDetails, b: NormalizedDetails): boolean {
     a.instructionsMarkdown === b.instructionsMarkdown &&
     a.durationMinutes === b.durationMinutes &&
     sameInstant(a.startsAt, b.startsAt) &&
-    sameInstant(a.endsAt, b.endsAt)
+    sameInstant(a.endsAt, b.endsAt) &&
+    a.resultReleasePolicy === b.resultReleasePolicy &&
+    sameInstant(a.resultsReleaseAt, b.resultsReleaseAt)
   )
 }
 
@@ -144,6 +157,23 @@ function areQuestionsEqual(
   return true
 }
 
+function extractFirstFieldError(
+  errors: readonly unknown[] | undefined,
+): string | undefined {
+  const firstError = errors?.[0]
+  if (typeof firstError === "string") {
+    return firstError
+  }
+  if (
+    firstError &&
+    typeof firstError === "object" &&
+    "message" in firstError
+  ) {
+    return String((firstError as { message?: unknown }).message)
+  }
+  return undefined
+}
+
 function buildInitialValues(
   mode: "create" | "edit",
   initialAssessment?: AssessmentDetail | null,
@@ -156,6 +186,9 @@ function buildInitialValues(
       durationMinutes: initialAssessment.durationMinutes,
       startsAt: initialAssessment.startsAt,
       endsAt: initialAssessment.endsAt,
+      resultReleasePolicy:
+        initialAssessment.resultReleasePolicy ?? "AFTER_WINDOW_ENDS",
+      resultsReleaseAt: initialAssessment.resultsReleaseAt ?? null,
     }
   }
   return {
@@ -165,6 +198,8 @@ function buildInitialValues(
     durationMinutes: 60,
     startsAt: null,
     endsAt: null,
+    resultReleasePolicy: "AFTER_WINDOW_ENDS",
+    resultsReleaseAt: null,
   }
 }
 
@@ -205,6 +240,8 @@ function toBaseline(detail: AssessmentDetail): PersistedBaseline {
       durationMinutes: detail.durationMinutes,
       startsAt: detail.startsAt,
       endsAt: detail.endsAt,
+      resultReleasePolicy: detail.resultReleasePolicy ?? "AFTER_WINDOW_ENDS",
+      resultsReleaseAt: detail.resultsReleaseAt ?? null,
     },
     questions: sortedQuestions.map((q) => ({
       mcqId: q.sourceMcqId,
@@ -282,6 +319,8 @@ export function AssessmentForm({
             durationMinutes: persistedBaseline.details.durationMinutes,
             startsAt: persistedBaseline.details.startsAt,
             endsAt: persistedBaseline.details.endsAt,
+            resultReleasePolicy: persistedBaseline.details.resultReleasePolicy,
+            resultsReleaseAt: persistedBaseline.details.resultsReleaseAt,
           }
         : buildInitialValues(mode, initialAssessment),
     [initialAssessment, mode, persistedBaseline],
@@ -447,6 +486,8 @@ export function AssessmentForm({
           values.durationMinutes !== 60 ||
           values.startsAt !== null ||
           values.endsAt !== null ||
+          values.resultReleasePolicy !== "AFTER_WINDOW_ENDS" ||
+          values.resultsReleaseAt !== null ||
           currentQuestions.length > 0
         )
       }
@@ -598,10 +639,6 @@ export function AssessmentForm({
                 </Badge>
               )}
             </div>
-            <p className="text-sm text-muted-foreground">
-              Configure details, schedule, questions, and marks before
-              publishing.
-            </p>
           </div>
         </div>
       </div>
@@ -617,9 +654,8 @@ export function AssessmentForm({
             retained in draft
           </AlertTitle>
           <AlertDescription>
-            Candidates cannot see or open this assessment while it is in draft,
-            and any queued emails were marked not sent. After republishing,
-            remember to resend invitations from the assessment view.
+            Hidden from candidates in draft. After republishing, remember to
+            resend invitations from the assessment view.
           </AlertDescription>
         </Alert>
       )}
@@ -665,9 +701,6 @@ export function AssessmentForm({
         <Card className="rounded-2xl border-border/70 bg-card/85 shadow-none">
           <CardHeader>
             <CardTitle className="text-base">Details &amp; Instructions</CardTitle>
-            <CardDescription>
-              Title, duration, candidate summary, and Markdown instructions.
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
@@ -745,13 +778,11 @@ export function AssessmentForm({
 
         <Card className="rounded-2xl border-border/70 bg-card/85 shadow-none">
           <CardHeader>
-            <CardTitle className="text-base">Schedule Window</CardTitle>
-            <CardDescription>
-              Optional while drafting. Both start and end times are required
-              before publishing.
-            </CardDescription>
+            <CardTitle className="text-base">
+              Schedule &amp; Result Release
+            </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-6">
             <form.Subscribe
               selector={(state) => ({
                 startsAt: state.values.startsAt,
@@ -760,15 +791,7 @@ export function AssessmentForm({
                 errors: state.fieldMeta.endsAt?.errors,
               })}
               children={({ startsAt, endsAt, durationMinutes, errors }) => {
-                const firstError = errors?.[0]
-                const errorMessage =
-                  typeof firstError === "string"
-                    ? firstError
-                    : firstError &&
-                        typeof firstError === "object" &&
-                        "message" in firstError
-                      ? String((firstError as { message?: unknown }).message)
-                      : undefined
+                const errorMessage = extractFirstFieldError(errors)
                 return (
                   <AssessmentScheduleFields
                     startsAt={startsAt}
@@ -785,6 +808,110 @@ export function AssessmentForm({
                       form.setFieldValue("endsAt", next.endsAt)
                     }}
                   />
+                )
+              }}
+            />
+
+            <form.Subscribe
+              selector={(state) => state.values.resultReleasePolicy}
+              children={(policy) => {
+                return (
+                  <div className="space-y-3 border-t border-border/60 pt-5">
+                    <Field>
+                      <FieldLabel>Result Release Policy</FieldLabel>
+                      <RadioGroup
+                        value={policy}
+                        disabled={isBusy}
+                        onValueChange={(nextValue) => {
+                          const nextPolicy = nextValue as ResultReleasePolicy
+                          form.setFieldValue("resultReleasePolicy", nextPolicy)
+                          if (nextPolicy !== "SCHEDULED_AT") {
+                            form.setFieldValue("resultsReleaseAt", null)
+                          }
+                        }}
+                        className="grid gap-2.5 sm:grid-cols-3"
+                      >
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/70 bg-background/60 p-3 text-sm has-data-checked:border-primary/60 has-data-checked:bg-primary/5">
+                          <RadioGroupItem
+                            value="AFTER_WINDOW_ENDS"
+                            id="policy-after-closes"
+                            className="mt-0.5"
+                          />
+                          <div className="space-y-0.5">
+                            <span className="font-medium">
+                              After Assessment Closes
+                            </span>
+                            <p className="text-xs text-muted-foreground">
+                              Reveals once window ends.
+                            </p>
+                          </div>
+                        </label>
+
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/70 bg-background/60 p-3 text-sm has-data-checked:border-primary/60 has-data-checked:bg-primary/5">
+                          <RadioGroupItem
+                            value="IMMEDIATELY_ON_SUBMIT"
+                            id="policy-immediate"
+                            className="mt-0.5"
+                          />
+                          <div className="space-y-0.5">
+                            <span className="font-medium">
+                              Immediately on Submit
+                            </span>
+                            <p className="text-xs text-muted-foreground">
+                              Reveals right after submit.
+                            </p>
+                          </div>
+                        </label>
+
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/70 bg-background/60 p-3 text-sm has-data-checked:border-primary/60 has-data-checked:bg-primary/5">
+                          <RadioGroupItem
+                            value="SCHEDULED_AT"
+                            id="policy-scheduled"
+                            className="mt-0.5"
+                          />
+                          <div className="space-y-0.5">
+                            <span className="font-medium">
+                              Custom Date &amp; Time
+                            </span>
+                            <p className="text-xs text-muted-foreground">
+                              Reveals at a scheduled time.
+                            </p>
+                          </div>
+                        </label>
+                      </RadioGroup>
+                    </Field>
+
+                    {policy === "SCHEDULED_AT" && (
+                      <form.Field
+                        name="resultsReleaseAt"
+                        children={(releaseField) => {
+                          const releaseErrorMessage = extractFirstFieldError(
+                            releaseField.state.meta.errors,
+                          )
+                          return (
+                            <div className="max-w-md space-y-2 pt-1">
+                              <BoundDateTimePicker
+                                id="assessment-results-release-at"
+                                label="Result release time"
+                                defaultTime="18:00"
+                                value={releaseField.state.value}
+                                timeZone={browserTimeZone}
+                                disabled={isBusy}
+                                onChange={(nextIso) =>
+                                  releaseField.handleChange(nextIso)
+                                }
+                              />
+                              {releaseErrorMessage && (
+                                <FieldError
+                                  errors={[{ message: releaseErrorMessage }]}
+                                />
+                              )}
+                            </div>
+                          )
+                        }}
+                      />
+                    )}
+                  </div>
                 )
               }}
             />
@@ -815,6 +942,8 @@ export function AssessmentForm({
                     ? values.durationMinutes
                     : 1
                 }
+                resultReleasePolicy={values.resultReleasePolicy}
+                resultsReleaseAt={values.resultsReleaseAt}
                 questions={questions}
                 hasUnsavedChanges={hasUnsavedChanges}
                 isDraftPersisted={persistedBaseline !== null}

@@ -42,6 +42,10 @@ const PUBLISHED_SAMPLE: AssessmentDetail = {
   archivedAt: null,
   lockVersion: 5,
   hasUnpublishedQuestions: false,
+  activeInvitationCount: 4,
+  resultReleasePolicy: "AFTER_WINDOW_ENDS",
+  resultsReleaseAt: null,
+  resultsReleasedAt: null,
   totalMarks: 7,
   questions: [
     {
@@ -186,7 +190,7 @@ afterEach(() => {
 })
 
 describe("AssessmentReadonlyView & Lifecycle Refresh", () => {
-  it("renders frozen snapshot details, answers, explanations, marks, and schedule with no editable fields", () => {
+  it("renders 3 tabs, collapsed-by-default snapshot rows with Expand all / Collapse all, and no editable fields", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -200,17 +204,45 @@ describe("AssessmentReadonlyView & Lifecycle Refresh", () => {
     expect(screen.getByText("PUBLISHED")).toBeTruthy()
     expect(screen.getByText("UPCOMING")).toBeTruthy()
     expect(screen.getByText("v5")).toBeTruthy()
-    expect(screen.getByText(/90 min duration/i)).toBeTruthy()
+    expect(screen.getByText(/Snapshot locked/i)).toBeTruthy()
+    expect(screen.getByText(/90 min/i)).toBeTruthy()
     expect(screen.getByText(/7 total marks/i)).toBeTruthy()
     expect(screen.getByText("Covers sorting and dynamic programming.")).toBeTruthy()
     expect(screen.getByText(/calculators/i)).toBeTruthy()
+    expect(screen.getByText(/After Assessment Closes/i)).toBeTruthy()
 
-    // Snapshot questions, marks, negative marks, correct options, and explanations
+    // Three tabs with concise count badges
+    expect(
+      screen.getByRole("tab", { name: /Overview & Questions/i }),
+    ).toBeTruthy()
+    const invitationsTab = screen.getByRole("tab", { name: /Invitations/i })
+    expect(invitationsTab).toBeTruthy()
+    expect(invitationsTab.textContent).toContain("4")
+    expect(
+      screen.getByRole("tab", { name: /Attempts & Results/i }),
+    ).toBeTruthy()
+
+    // Snapshot rows start collapsed: metadata & summary visible, options/explanations hidden
     expect(screen.getByText("+4 marks")).toBeTruthy()
     expect(screen.getByText("-1 negative")).toBeTruthy()
     expect(screen.getByText(/What is the time complexity of/i)).toBeTruthy()
+    expect(screen.queryByText(/Dijkstra and Kruskal are greedy\./i)).toBeNull()
+    expect(screen.queryByLabelText("Correct option")).toBeNull()
+
+    // Expand individual question row
+    fireEvent.click(screen.getByRole("button", { name: /Q1/i }))
+    expect(screen.getByText(/Merge sort divides/i)).toBeTruthy()
+    expect(screen.getAllByLabelText("Correct option")).toHaveLength(1)
+    expect(screen.queryByText(/Dijkstra and Kruskal are greedy\./i)).toBeNull()
+
+    // Expand all / Collapse all toggle
+    fireEvent.click(screen.getByRole("button", { name: /Expand all/i }))
     expect(screen.getByText(/Dijkstra and Kruskal are greedy\./i)).toBeTruthy()
     expect(screen.getAllByLabelText("Correct option")).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole("button", { name: /Collapse all/i }))
+    expect(screen.queryByText(/Dijkstra and Kruskal are greedy\./i)).toBeNull()
+    expect(screen.queryByLabelText("Correct option")).toBeNull()
 
     // No editable fields exist
     expect(screen.queryAllByRole("textbox")).toHaveLength(0)
@@ -221,9 +253,18 @@ describe("AssessmentReadonlyView & Lifecycle Refresh", () => {
     // Lifecycle actions available for PUBLISHED
     expect(screen.getByRole("button", { name: /^Unpublish$/i })).toBeTruthy()
     expect(screen.getByRole("button", { name: /^Archive$/i })).toBeTruthy()
+
+    // Tab switching renders Invitations and Attempts & Results panels
+    fireEvent.click(invitationsTab)
+    expect(screen.getByText("Candidate Invitations")).toBeTruthy()
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: /Attempts & Results/i }),
+    )
+    expect(screen.getByText(/Monitoring & Results/i)).toBeTruthy()
   })
 
-  it("hides Unpublish and Archive actions when ARCHIVED and displays permanent archive message", () => {
+  it("hides Unpublish and Archive actions when ARCHIVED and displays concise archived badge", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -240,11 +281,120 @@ describe("AssessmentReadonlyView & Lifecycle Refresh", () => {
       client,
     )
 
-    expect(
-      screen.getByText("Archived assessment snapshot (permanent)"),
-    ).toBeTruthy()
+    expect(screen.getByText(/Archived · Read-only/i)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^Unpublish$/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /^Archive$/i })).toBeNull()
+  })
+
+  it("shows 'Release results now' only on ended unreleased assessments, confirms mutation, and handles 409 conflicts", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const futureReveal = new Date(Date.now() + 86_400_000).toISOString()
+
+    // 1. LIVE scheduled assessment -> button is absent
+    const liveScheduled: AssessmentDetail = {
+      ...PUBLISHED_SAMPLE,
+      windowState: "LIVE",
+      resultReleasePolicy: "SCHEDULED_AT",
+      resultsReleaseAt: futureReveal,
+      resultsReleasedAt: null,
+    }
+    const { rerender } = renderWithProviders(
+      <AssessmentReadonlyView assessment={liveScheduled} onReloadLatest={vi.fn()} />,
+      client,
+    )
+    expect(
+      screen.queryByRole("button", { name: /Release results now/i }),
+    ).toBeNull()
+
+    // 2. ENDED scheduled unreleased ARCHIVED assessment -> button is visible, confirms & releases
+    const endedUnreleased: AssessmentDetail = {
+      ...PUBLISHED_SAMPLE,
+      status: "ARCHIVED",
+      windowState: "ENDED",
+      archivedAt: "2026-07-02T00:00:00Z",
+      resultReleasePolicy: "SCHEDULED_AT",
+      resultsReleaseAt: futureReveal,
+      resultsReleasedAt: null,
+      lockVersion: 9,
+    }
+    const releasedDetail: AssessmentDetail = {
+      ...endedUnreleased,
+      resultsReleasedAt: new Date().toISOString(),
+      lockVersion: 10,
+    }
+
+    const releaseSpy = vi
+      .spyOn(assessmentsApi, "releaseResultsNowApi")
+      .mockRejectedValueOnce(
+        makeConflictError(
+          API_ERROR_CODES.OPTIMISTIC_LOCK_CONFLICT,
+          "Assessment was modified by another request.",
+        ),
+      )
+      .mockResolvedValueOnce(releasedDetail)
+
+    const onReloadLatest = vi.fn()
+    rerender(
+      <QueryClientProvider client={client}>
+        <ThemeProvider defaultTheme="light" storageKey="test-theme">
+          <AssessmentReadonlyView
+            assessment={endedUnreleased}
+            onReloadLatest={onReloadLatest}
+          />
+        </ThemeProvider>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Release results now/i }),
+    )
+    expect(screen.getByText(/Release results now\?/i)).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Release results$/i }),
+    )
+
+    await waitFor(() => {
+      expect(releaseSpy).toHaveBeenCalledWith("assess-pub-1", {
+        lockVersion: 9,
+      })
+      expect(
+        screen.getAllByText("Assessment was modified by another request.")
+          .length,
+      ).toBeGreaterThanOrEqual(1)
+    })
+
+    // Close dialog -> page banner shows conflict and Reload action
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }))
+    expect(screen.getByText("Version conflict detected")).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole("button", { name: /Reload latest assessment/i }),
+    )
+    expect(onReloadLatest).toHaveBeenCalledTimes(1)
+
+    // Retry Release results now -> succeeds
+    fireEvent.click(
+      screen.getByRole("button", { name: /Release results now/i }),
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Release results$/i }),
+    )
+    await waitFor(() => {
+      expect(releaseSpy).toHaveBeenCalledTimes(2)
+    })
+
+    // Once resultsReleasedAt is set, button disappears
+    rerender(
+      <QueryClientProvider client={client}>
+        <ThemeProvider defaultTheme="light" storageKey="test-theme">
+          <AssessmentReadonlyView assessment={releasedDetail} />
+        </ThemeProvider>
+      </QueryClientProvider>,
+    )
+    expect(
+      screen.queryByRole("button", { name: /Release results now/i }),
+    ).toBeNull()
   })
 
   it("confirms unpublish/archive with permanent archive warning, surfaces conflicts, and refreshes detail + list", async () => {

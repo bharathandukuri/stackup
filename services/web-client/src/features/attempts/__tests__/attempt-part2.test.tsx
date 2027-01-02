@@ -63,6 +63,7 @@ vi.mock("@/components/ui/markdown-renderer", () => ({
   ),
 }))
 
+const mockListCandidateAssessmentsApi = vi.fn()
 const mockResumeAttemptApi = vi.fn()
 const mockSaveAnswerApi = vi.fn()
 const mockSubmitAttemptApi = vi.fn()
@@ -70,7 +71,8 @@ const mockGetAttemptStatusApi = vi.fn()
 const mockGetAttemptReviewApi = vi.fn()
 
 vi.mock("@/features/attempts/api/attempts-api", () => ({
-  listCandidateAssessmentsApi: vi.fn(),
+  listCandidateAssessmentsApi: (...args: unknown[]) =>
+    mockListCandidateAssessmentsApi(...args),
   startAttemptApi: vi.fn(),
   resumeAttemptApi: (...args: unknown[]) => mockResumeAttemptApi(...args),
   saveAnswerApi: (...args: unknown[]) => mockSaveAnswerApi(...args),
@@ -82,6 +84,7 @@ vi.mock("@/features/attempts/api/attempts-api", () => ({
 import { AttemptProvider } from "@/features/attempts/context/attempt-context"
 import { AttemptWorkspaceContent } from "@/routes/attempts/$attemptId.index"
 import { AttemptReviewPage } from "@/routes/attempts/$attemptId.review"
+import { CandidateAssessmentsPage } from "@/routes/attempts/index"
 
 function makeAxiosError(status: number, code: string, message: string) {
   const headers = new AxiosHeaders()
@@ -343,45 +346,43 @@ describe("Candidate Attempts Part 2", () => {
     expect(await screen.findByText("Time expired")).toBeTruthy()
   })
 
-  it("renders pre-release Submitted without score, blocks TERMINATED review, and shows post-release review", async () => {
-    // 1. Pre-release: Submitted without score
-    mockGetAttemptStatusApi.mockResolvedValueOnce({
-      attemptId: "att-1",
-      assessmentId: "assess-1",
-      title: "Final Exam",
-      durationMinutes: 30,
-      status: "SUBMITTED",
-      startedAt: "2026-12-31T10:00:00Z",
-      deadlineAt: "2026-12-31T10:30:00Z",
-      serverTime: "2026-12-31T10:15:00Z",
-      submittedAt: "2026-12-31T10:14:00Z",
-      finalizedAt: "2026-12-31T10:14:00Z",
-      resultReleaseAt: "2026-12-31T18:00:00Z",
-      resultsReleased: false,
-    })
-
-    renderWithQuery(<AttemptReviewPage />)
-    expect(await screen.findByText("Results pending")).toBeTruthy()
-    expect(screen.queryByText(/Total Score/i)).toBeNull()
-    expect(mockGetAttemptReviewApi).not.toHaveBeenCalled()
-
-    // 2. Post-release: full score, answers, and explanation
-    cleanup()
-    vi.clearAllMocks()
-    mockGetAttemptStatusApi.mockResolvedValueOnce({
-      attemptId: "att-1",
-      assessmentId: "assess-1",
-      title: "Final Exam",
-      durationMinutes: 30,
-      status: "SUBMITTED",
-      startedAt: "2026-12-31T10:00:00Z",
-      deadlineAt: "2026-12-31T10:30:00Z",
-      serverTime: "2026-12-31T19:00:00Z",
-      submittedAt: "2026-12-31T10:14:00Z",
-      finalizedAt: "2026-12-31T10:14:00Z",
-      resultReleaseAt: "2026-12-31T18:00:00Z",
-      resultsReleased: true,
-    })
+  it("renders pending Assessment Submitted confirmation summary, refreshes into released Score + Review, and shows immediate review", async () => {
+    // 1. Pre-release: Submitted confirmation summary without score, transitions via "Refresh status"
+    mockGetAttemptStatusApi
+      .mockResolvedValueOnce({
+        attemptId: "att-1",
+        assessmentId: "assess-1",
+        title: "Final Exam",
+        durationMinutes: 30,
+        status: "SUBMITTED",
+        startedAt: "2026-12-31T10:00:00Z",
+        deadlineAt: "2026-12-31T10:30:00Z",
+        serverTime: "2026-12-31T10:15:00Z",
+        submittedAt: "2026-12-31T10:14:00Z",
+        finalizedAt: "2026-12-31T10:14:00Z",
+        resultReleasePolicy: "SCHEDULED_AT",
+        resultReleaseAt: "2026-12-31T18:00:00Z",
+        resultsReleased: false,
+        answeredCount: 1,
+        questionCount: 2,
+      })
+      .mockResolvedValueOnce({
+        attemptId: "att-1",
+        assessmentId: "assess-1",
+        title: "Final Exam",
+        durationMinutes: 30,
+        status: "SUBMITTED",
+        startedAt: "2026-12-31T10:00:00Z",
+        deadlineAt: "2026-12-31T10:30:00Z",
+        serverTime: "2026-12-31T19:00:00Z",
+        submittedAt: "2026-12-31T10:14:00Z",
+        finalizedAt: "2026-12-31T10:14:00Z",
+        resultReleasePolicy: "SCHEDULED_AT",
+        resultReleaseAt: "2026-12-31T18:00:00Z",
+        resultsReleased: true,
+        answeredCount: 1,
+        questionCount: 2,
+      })
     mockGetAttemptReviewApi.mockResolvedValueOnce({
       attemptId: "att-1",
       assessmentId: "assess-1",
@@ -427,8 +428,150 @@ describe("Candidate Attempts Part 2", () => {
     })
 
     renderWithQuery(<AttemptReviewPage />)
+    expect(await screen.findByText("Assessment Submitted")).toBeTruthy()
+    expect(screen.getByText("Results pending")).toBeTruthy()
+    expect(screen.getByText("1 / 2")).toBeTruthy()
+    expect(screen.getByText("14m 00s")).toBeTruthy()
+    expect(
+      screen
+        .getAllByRole("button", { name: /Back to Assessments/i })[0]
+        ?.getAttribute("href"),
+    ).toBe("/attempts")
+    expect(
+      screen
+        .getAllByRole("button", { name: /Dashboard/i })[0]
+        ?.getAttribute("href"),
+    ).toBe("/")
+    expect(screen.queryByText(/Total Score/i)).toBeNull()
+    expect(mockGetAttemptReviewApi).not.toHaveBeenCalled()
+
+    // Click Refresh status -> transitions into released Score + Review
+    fireEvent.click(screen.getByRole("button", { name: /Refresh status/i }))
     expect(await screen.findByText("2 / 2")).toBeTruthy()
+    expect(screen.getByText("Assessment Submitted")).toBeTruthy()
     expect(screen.getByText("Alpha is correct because...")).toBeTruthy()
     expect(screen.getByText("Your choice")).toBeTruthy()
+
+    // 2. Immediate post-submit arrival when resultsReleased is already true
+    cleanup()
+    vi.clearAllMocks()
+    mockGetAttemptStatusApi.mockResolvedValueOnce({
+      attemptId: "att-2",
+      assessmentId: "assess-2",
+      title: "Practice Quiz",
+      durationMinutes: 15,
+      status: "SUBMITTED",
+      startedAt: "2026-12-31T10:00:00Z",
+      deadlineAt: "2026-12-31T10:15:00Z",
+      serverTime: "2026-12-31T10:05:30Z",
+      submittedAt: "2026-12-31T10:05:30Z",
+      finalizedAt: "2026-12-31T10:05:30Z",
+      resultReleasePolicy: "IMMEDIATELY_ON_SUBMIT",
+      resultReleaseAt: "2026-12-31T10:05:30Z",
+      resultsReleased: true,
+      answeredCount: 2,
+      questionCount: 2,
+    })
+    mockGetAttemptReviewApi.mockResolvedValueOnce({
+      attemptId: "att-2",
+      assessmentId: "assess-2",
+      title: "Practice Quiz",
+      status: "SUBMITTED",
+      startedAt: "2026-12-31T10:00:00Z",
+      deadlineAt: "2026-12-31T10:15:00Z",
+      submittedAt: "2026-12-31T10:05:30Z",
+      finalizedAt: "2026-12-31T10:05:30Z",
+      resultReleaseAt: "2026-12-31T10:05:30Z",
+      score: 4,
+      maxScore: 5,
+      questions: [],
+    })
+
+    mockRouteParams = { attemptId: "att-2" }
+    renderWithQuery(<AttemptReviewPage />)
+    expect(await screen.findByText("4 / 5")).toBeTruthy()
+    expect(screen.getByText("Assessment Submitted")).toBeTruthy()
+    expect(screen.getByText("5m 30s")).toBeTruthy()
+  })
+
+  it("renders 'View Submission' when pending and 'View Results' when released on Invited Assessments list", async () => {
+    mockListCandidateAssessmentsApi.mockResolvedValueOnce({
+      items: [
+        {
+          assessmentId: "assess-pending",
+          title: "Pending Exam",
+          description: null,
+          durationMinutes: 60,
+          startsAt: "2026-12-31T08:00:00Z",
+          endsAt: "2026-12-31T12:00:00Z",
+          windowState: "LIVE",
+          invitedAt: "2026-12-30T10:00:00Z",
+          attemptId: "att-pending",
+          attemptStatus: "SUBMITTED",
+          canStart: false,
+          canResume: false,
+          resultReleaseAt: "2026-12-31T12:00:00Z",
+          resultsReleased: false,
+        },
+        {
+          assessmentId: "assess-released",
+          title: "Practice Quiz",
+          description: null,
+          durationMinutes: 30,
+          startsAt: "2026-12-31T08:00:00Z",
+          endsAt: "2026-12-31T12:00:00Z",
+          windowState: "LIVE",
+          invitedAt: "2026-12-30T10:00:00Z",
+          attemptId: "att-released",
+          attemptStatus: "SUBMITTED",
+          canStart: false,
+          canResume: false,
+          resultReleaseAt: "2026-12-31T09:00:00Z",
+          resultsReleased: true,
+        },
+        {
+          assessmentId: "assess-term",
+          title: "Terminated Exam",
+          description: null,
+          durationMinutes: 30,
+          startsAt: "2026-12-31T08:00:00Z",
+          endsAt: "2026-12-31T12:00:00Z",
+          windowState: "ENDED",
+          invitedAt: "2026-12-30T10:00:00Z",
+          attemptId: "att-term",
+          attemptStatus: "TERMINATED",
+          canStart: false,
+          canResume: false,
+          resultReleaseAt: null,
+          resultsReleased: false,
+        },
+      ],
+      page: 0,
+      size: 10,
+      totalElements: 3,
+      totalPages: 1,
+      hasNext: false,
+      hasPrevious: false,
+    })
+
+    renderWithQuery(<CandidateAssessmentsPage />)
+
+    expect(await screen.findByText("Pending Exam")).toBeTruthy()
+    expect(
+      screen
+        .getByRole("button", { name: /View Submission/i })
+        .getAttribute("href"),
+    ).toBe("/attempts/att-pending/review")
+    expect(
+      screen
+        .getByRole("button", { name: /View Results/i })
+        .getAttribute("href"),
+    ).toBe("/attempts/att-released/review")
+    // Terminated row does not get View Results or View Submission
+    expect(
+      screen
+        .getByRole("button", { name: /View Details/i })
+        .getAttribute("href"),
+    ).toBe("/attempts/preflight/assess-term")
   })
 })

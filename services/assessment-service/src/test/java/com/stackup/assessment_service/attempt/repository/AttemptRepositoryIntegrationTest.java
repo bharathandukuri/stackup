@@ -358,6 +358,42 @@ class AttemptRepositoryIntegrationTest extends AbstractIntegrationTest {
         assertThat(page1.hasNext()).isFalse();
     }
 
+    @Test
+    void countAnsweredByAttemptIdCountsOnlyNonEmptySelectionsForThatAttempt() {
+        Assessment assessment = savePublishedAssessment("Answered Count Quiz");
+        UUID topicId = saveTopic("Count Topic");
+        Mcq mcq1 = saveMcq(topicId, "Count Q1");
+        Mcq mcq2 = saveMcq(topicId, "Count Q2");
+        Mcq mcq3 = saveMcq(topicId, "Count Q3");
+        AssessmentQuestionSnapshot snap1 = addSnapshot(assessment.getId(), mcq1, 0);
+        AssessmentQuestionSnapshot snap2 = addSnapshot(assessment.getId(), mcq2, 1);
+        addSnapshot(assessment.getId(), mcq3, 2);
+
+        User cand1 = saveCandidate("count-c1@example.com");
+        User cand2 = saveCandidate("count-c2@example.com");
+        Attempt a1 = attemptRepository.saveAndFlush(newAttempt(assessment.getId(), cand1, 1, AttemptStatus.IN_PROGRESS));
+        Attempt a2 = attemptRepository.saveAndFlush(newAttempt(assessment.getId(), cand2, 1, AttemptStatus.IN_PROGRESS));
+
+        Instant now = Instant.now();
+        // a1 has one non-empty selection (snap1) and one cleared/empty selection (snap2)
+        attemptAnswerRepository.upsertAnswerIfNewer(
+                a1.getId(), snap1.getId(), QuestionType.MCQ,
+                "{\"selectedOptionIds\":[\"" + snap1.getOptions().getFirst().getId() + "\"]}",
+                1L, 1L, now);
+        attemptAnswerRepository.upsertAnswerIfNewer(
+                a1.getId(), snap2.getId(), QuestionType.MCQ,
+                "{\"selectedOptionIds\":[]}",
+                1L, 2L, now);
+        // a2 has its own answer on snap1; must not affect a1
+        attemptAnswerRepository.upsertAnswerIfNewer(
+                a2.getId(), snap1.getId(), QuestionType.MCQ,
+                "{\"selectedOptionIds\":[\"" + snap1.getOptions().getFirst().getId() + "\"]}",
+                1L, 1L, now);
+
+        assertThat(attemptAnswerRepository.countAnsweredByAttemptId(a1.getId())).isEqualTo(1);
+        assertThat(attemptAnswerRepository.countAnsweredByAttemptId(a2.getId())).isEqualTo(1);
+    }
+
     private void saveSentInvitation(UUID assessmentId, String email) {
         var inv = new com.stackup.assessment_service.attempt.model.AssessmentInvitation();
         inv.setAssessmentId(assessmentId);

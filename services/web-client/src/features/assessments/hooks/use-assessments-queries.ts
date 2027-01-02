@@ -11,6 +11,7 @@ import {
   getAssessmentApi,
   listAssessmentsApi,
   publishAssessmentApi,
+  releaseResultsNowApi,
   replaceAssessmentQuestionsApi,
   unpublishAssessmentApi,
   updateAssessmentApi,
@@ -183,6 +184,30 @@ export function useArchiveAssessmentMutation() {
       input: AssessmentActionInput
     }) => {
       const updated = await archiveAssessmentApi(assessmentId, input)
+      queryClient.setQueryData(
+        queryKeys.assessments.detail(updated.id),
+        updated,
+      )
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.assessments.root,
+      })
+      return updated
+    },
+  })
+}
+
+export function useReleaseResultsNowMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      assessmentId,
+      input,
+    }: {
+      assessmentId: string
+      input: AssessmentActionInput
+    }) => {
+      const updated = await releaseResultsNowApi(assessmentId, input)
       queryClient.setQueryData(
         queryKeys.assessments.detail(updated.id),
         updated,

@@ -11,6 +11,11 @@ export type AssessmentWindowState =
   | "LIVE"
   | "ENDED"
 
+export type ResultReleasePolicy =
+  | "AFTER_WINDOW_ENDS"
+  | "IMMEDIATELY_ON_SUBMIT"
+  | "SCHEDULED_AT"
+
 export type AssessmentSortField =
   | "createdAt"
   | "updatedAt"
@@ -28,6 +33,9 @@ export interface AssessmentSummary {
   endsAt: string | null
   publishedAt: string | null
   archivedAt: string | null
+  resultReleasePolicy?: ResultReleasePolicy
+  resultsReleaseAt?: string | null
+  resultsReleasedAt?: string | null
   questionCount: number
   totalMarks: number
   lockVersion: number
@@ -81,6 +89,9 @@ export interface AssessmentDetail {
   publishedAt: string | null
   archivedAt: string | null
   stoppedAt?: string | null
+  resultReleasePolicy?: ResultReleasePolicy
+  resultsReleaseAt?: string | null
+  resultsReleasedAt?: string | null
   lockVersion: number
   hasUnpublishedQuestions: boolean
   activeInvitationCount?: number
@@ -108,6 +119,8 @@ export interface CreateAssessmentInput {
   durationMinutes: number
   startsAt?: string | null
   endsAt?: string | null
+  resultReleasePolicy?: ResultReleasePolicy
+  resultsReleaseAt?: string | null
 }
 
 export interface UpdateAssessmentInput extends CreateAssessmentInput {

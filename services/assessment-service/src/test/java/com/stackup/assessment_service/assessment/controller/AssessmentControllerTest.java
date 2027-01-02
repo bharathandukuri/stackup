@@ -12,6 +12,7 @@ import com.stackup.assessment_service.assessment.dto.ReplaceAssessmentQuestionsR
 import com.stackup.assessment_service.assessment.dto.UpdateAssessmentRequest;
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.model.AssessmentWindowState;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.assessment.service.AssessmentService;
 import com.stackup.assessment_service.auth.service.JwtService;
 import com.stackup.assessment_service.common.exception.ConflictException;
@@ -255,6 +256,7 @@ class AssessmentControllerTest {
                         List.of(new AssessmentSummaryResponse(
                                 assessmentId, "Week 1 Quiz", AssessmentStatus.DRAFT, AssessmentWindowState.LIVE,
                                 30, now.minusSeconds(60), now.plusSeconds(3600), null, null,
+                                ResultReleasePolicy.AFTER_WINDOW_ENDS, null, null,
                                 1, BigDecimal.ONE, 0L, now, now)),
                         1, 20, 1, 1, false, true));
         mockMvc.perform(get("/assessments")
@@ -371,6 +373,8 @@ class AssessmentControllerTest {
                 "unpublishAssessment", UUID.class, AssessmentActionRequest.class));
         assertWriteRateLimit(AssessmentController.class.getMethod(
                 "archiveAssessment", UUID.class, AssessmentActionRequest.class));
+        assertWriteRateLimit(AssessmentController.class.getMethod(
+                "releaseResultsNow", UUID.class, AssessmentActionRequest.class));
         assertWriteRateLimit(AssessmentController.class.getMethod("deleteAssessment", UUID.class));
     }
 
@@ -430,6 +434,9 @@ class AssessmentControllerTest {
                 null,
                 null,
                 null,
+                null,
+                null,
+                ResultReleasePolicy.AFTER_WINDOW_ENDS,
                 null,
                 null,
                 0L,

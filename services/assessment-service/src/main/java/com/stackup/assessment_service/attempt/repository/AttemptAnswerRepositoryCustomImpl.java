@@ -161,4 +161,22 @@ public class AttemptAnswerRepositoryCustomImpl implements AttemptAnswerRepositor
         }
         return total;
     }
+
+    @Override
+    public int countAnsweredByAttemptId(UUID attemptId) {
+        String sql = """
+                SELECT COUNT(*)
+                FROM attempt_answers aa
+                JOIN attempts a ON a.id = aa.attempt_id
+                WHERE aa.attempt_id = :attemptId
+                  AND aa.assessment_id = a.assessment_id
+                  AND aa.question_type = 'MCQ'
+                  AND jsonb_array_length(COALESCE(aa.answer_payload->'selectedOptionIds', '[]'::jsonb)) > 0
+                """;
+        Integer count = jdbcTemplate.queryForObject(
+                sql,
+                new MapSqlParameterSource("attemptId", attemptId),
+                Integer.class);
+        return count != null ? count : 0;
+    }
 }

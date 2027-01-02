@@ -17,6 +17,7 @@ import {
   getAssessmentApi,
   listAssessmentsApi,
   publishAssessmentApi,
+  releaseResultsNowApi,
   replaceAssessmentQuestionsApi,
   unpublishAssessmentApi,
   updateAssessmentApi,
@@ -72,12 +73,15 @@ describe("assessments-api", () => {
       durationMinutes: 45,
       startsAt: null,
       endsAt: null,
+      resultReleasePolicy: "AFTER_WINDOW_ENDS",
+      resultsReleaseAt: null,
     })
 
     vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { id: "a-1" } })
     await updateAssessmentApi("a-1", {
       title: "Midterm v2",
       durationMinutes: 60,
+      resultReleasePolicy: "IMMEDIATELY_ON_SUBMIT",
       lockVersion: 2,
     })
     expect(apiClient.put).toHaveBeenCalledWith("/assessments/a-1", {
@@ -87,6 +91,8 @@ describe("assessments-api", () => {
       durationMinutes: 60,
       startsAt: null,
       endsAt: null,
+      resultReleasePolicy: "IMMEDIATELY_ON_SUBMIT",
+      resultsReleaseAt: null,
       lockVersion: 2,
     })
 
@@ -115,6 +121,14 @@ describe("assessments-api", () => {
     expect(apiClient.post).toHaveBeenCalledWith("/assessments/a-1/archive", {
       lockVersion: 6,
     })
+
+    await releaseResultsNowApi("a-1", { lockVersion: 7 })
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/assessments/a-1/release-results",
+      {
+        lockVersion: 7,
+      },
+    )
 
     vi.mocked(apiClient.delete).mockResolvedValueOnce({})
     await deleteAssessmentApi("a-1")

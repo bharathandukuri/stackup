@@ -44,17 +44,29 @@ export async function getAssessmentApi(
   return data
 }
 
-export async function createAssessmentApi(
-  input: CreateAssessmentInput,
-): Promise<AssessmentDetail> {
-  const { data } = await apiClient.post<AssessmentDetail>("/assessments", {
+function buildAssessmentWritePayload(input: CreateAssessmentInput) {
+  return {
     title: input.title,
     description: input.description ?? null,
     instructionsMarkdown: input.instructionsMarkdown ?? null,
     durationMinutes: input.durationMinutes,
     startsAt: input.startsAt ?? null,
     endsAt: input.endsAt ?? null,
-  })
+    resultReleasePolicy: input.resultReleasePolicy ?? "AFTER_WINDOW_ENDS",
+    resultsReleaseAt:
+      input.resultReleasePolicy === "SCHEDULED_AT"
+        ? (input.resultsReleaseAt ?? null)
+        : null,
+  }
+}
+
+export async function createAssessmentApi(
+  input: CreateAssessmentInput,
+): Promise<AssessmentDetail> {
+  const { data } = await apiClient.post<AssessmentDetail>(
+    "/assessments",
+    buildAssessmentWritePayload(input),
+  )
   return data
 }
 
@@ -65,12 +77,7 @@ export async function updateAssessmentApi(
   const { data } = await apiClient.put<AssessmentDetail>(
     `/assessments/${assessmentId}`,
     {
-      title: input.title,
-      description: input.description ?? null,
-      instructionsMarkdown: input.instructionsMarkdown ?? null,
-      durationMinutes: input.durationMinutes,
-      startsAt: input.startsAt ?? null,
-      endsAt: input.endsAt ?? null,
+      ...buildAssessmentWritePayload(input),
       lockVersion: input.lockVersion,
     },
   )
@@ -116,6 +123,17 @@ export async function archiveAssessmentApi(
 ): Promise<AssessmentDetail> {
   const { data } = await apiClient.post<AssessmentDetail>(
     `/assessments/${assessmentId}/archive`,
+    input,
+  )
+  return data
+}
+
+export async function releaseResultsNowApi(
+  assessmentId: string,
+  input: AssessmentActionInput,
+): Promise<AssessmentDetail> {
+  const { data } = await apiClient.post<AssessmentDetail>(
+    `/assessments/${assessmentId}/release-results`,
     input,
   )
   return data

@@ -5,6 +5,8 @@ import com.stackup.assessment_service.assessment.dto.AssessmentQuestionItemReque
 import com.stackup.assessment_service.assessment.dto.AssessmentResponse;
 import com.stackup.assessment_service.assessment.dto.CreateAssessmentRequest;
 import com.stackup.assessment_service.assessment.dto.ReplaceAssessmentQuestionsRequest;
+import com.stackup.assessment_service.assessment.dto.UpdateAssessmentRequest;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.assessment.service.AssessmentService;
 import com.stackup.assessment_service.attempt.dto.AttemptSessionResponse;
 import com.stackup.assessment_service.attempt.dto.RemoveCandidateRequest;
@@ -503,6 +505,504 @@ class AttemptAndAdminApiIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.code").value("ASSESSMENT_NOT_LIVE"));
     }
 
+    @Test
+    void resultReleasePolicyControlsImmediateAndScheduledCandidateReviewAccess() throws Exception {
+        User admin = createUser("api-release-admin@example.com", Role.ADMIN);
+        User cand1 = createUser("api-release-c1@example.com", Role.CANDIDATE);
+        User cand2 = createUser("api-release-c2@example.com", Role.CANDIDATE);
+        User cand3 = createUser("api-release-c3@example.com", Role.CANDIDATE);
+
+        String adminToken = jwtService.generateAccessToken(admin);
+        String cand1Token = jwtService.generateAccessToken(cand1);
+        String cand2Token = jwtService.generateAccessToken(cand2);
+        String cand3Token = jwtService.generateAccessToken(cand3);
+
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+        // 1. IMMEDIATELY_ON_SUBMIT assessment
+        AssessmentResponse immediateQuiz = createAndPublishWithPolicy(
+                admin.getId(),
+                "Immediate Feedback Quiz",
+                30,
+                now.minusSeconds(60),
+                now.plusSeconds(3600),
+                ResultReleasePolicy.IMMEDIATELY_ON_SUBMIT,
+                null);
+        invitationService.inviteCandidates(
+                immediateQuiz.id(),
+                List.of(cand1.getEmail(), cand2.getEmail(), cand3.getEmail()),
+                admin.getId());
+
+        // Candidate 1 starts -> while IN_PROGRESS, resultsReleased=false and /review -> 409
+        MvcResult c1Start = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(immediateQuiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse c1Sess = objectMapper.readValue(
+                c1Start.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        UUID q1Id = c1Sess.paper().questions().getFirst().questionSnapshotId();
+        UUID correctOptId = c1Sess.paper().questions().getFirst().options().getFirst().optionSnapshotId();
+
+        MvcResult c1StatusInProgress = mockMvc.perform(get("/attempts/{id}", c1Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsReleased").value(false))
+                .andReturn();
+        assertNoPreReleaseSecrets(c1StatusInProgress.getResponse().getContentAsString());
+
+        mockMvc.perform(get("/attempts/{id}/review", c1Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isConflict());
+
+        // Save answer and submit -> resultsReleased=true immediately and /review -> 200
+        mockMvc.perform(put("/attempts/{id}/answers/{q}", c1Sess.attemptId(), q1Id)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveAnswerRequest(
+                                c1Sess.sessionId(), 1L, QuestionType.MCQ,
+                                objectMapper.readTree("{\"selectedOptionIds\":[\"" + correctOptId + "\"]}")))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/attempts/{id}/submit", c1Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SubmitAttemptRequest(c1Sess.sessionId()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/attempts/{id}", c1Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsReleased").value(true));
+
+        mockMvc.perform(get("/attempts/{id}/review", c1Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.score").value(2.00))
+                .andExpect(jsonPath("$.questions[0].explanationMarkdown").value("SECRET_EXPLANATION"));
+
+        // Candidate 2 is TERMINATED, Candidate 3 is RESET -> both stay blocked even under IMMEDIATELY_ON_SUBMIT
+        MvcResult c2Start = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(immediateQuiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse c2Sess = objectMapper.readValue(
+                c2Start.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        mockMvc.perform(post("/assessments/{id}/attempts/{aid}/remove", immediateQuiz.id(), c2Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new RemoveCandidateRequest("Violation"))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/attempts/{id}/review", c2Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand2Token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_TERMINATED"));
+
+        MvcResult c3Start = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand3Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(immediateQuiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse c3Sess = objectMapper.readValue(
+                c3Start.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        mockMvc.perform(post("/assessments/{id}/attempts/{aid}/reset", immediateQuiz.id(), c3Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/attempts/{id}/review", c3Sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand3Token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_ALREADY_FINALIZED"));
+
+        // 2. SCHEDULED_AT assessment: remains withheld after endsAt until resultsReleaseAt is reached
+        Instant schedEnd = now.plusSeconds(1800);
+        Instant schedRelease = schedEnd.plusSeconds(3600);
+        AssessmentResponse scheduledQuiz = createAndPublishWithPolicy(
+                admin.getId(),
+                "Scheduled Feedback Quiz",
+                15,
+                now.minusSeconds(60),
+                schedEnd,
+                ResultReleasePolicy.SCHEDULED_AT,
+                schedRelease);
+        invitationService.inviteCandidates(scheduledQuiz.id(), List.of(cand1.getEmail()), admin.getId());
+
+        MvcResult schedStart = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(scheduledQuiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse schedSess = objectMapper.readValue(
+                schedStart.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        mockMvc.perform(post("/attempts/{id}/submit", schedSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SubmitAttemptRequest(schedSess.sessionId()))))
+                .andExpect(status().isOk());
+
+        // Window ends (ends_at < NOW), but results_release_at is still in the future -> still withheld!
+        jdbcTemplate.update(
+                "UPDATE assessments SET starts_at = NOW() - INTERVAL '2 hours', ends_at = NOW() - INTERVAL '10 minutes' WHERE id = ?",
+                scheduledQuiz.id());
+        mockMvc.perform(get("/attempts/{id}", schedSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsReleased").value(false))
+                .andExpect(jsonPath("$.resultReleaseAt").value(schedRelease.toString()));
+        mockMvc.perform(get("/attempts/{id}/review", schedSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isConflict());
+
+        // Once results_release_at passes -> unlocked!
+        jdbcTemplate.update(
+                "UPDATE assessments SET results_release_at = NOW() - INTERVAL '1 minute' WHERE id = ?",
+                scheduledQuiz.id());
+        mockMvc.perform(get("/attempts/{id}", schedSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsReleased").value(true));
+        mockMvc.perform(get("/attempts/{id}/review", schedSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + cand1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxScore").value(2.00));
+    }
+
+    @Test
+    void releaseResultsNowGatesStatesUnlocksEndedScheduledAssessmentAndClearsOnUnpublish() throws Exception {
+        User admin = createUser("api-manual-rel-admin@example.com", Role.ADMIN);
+        User cand = createUser("api-manual-rel-cand@example.com", Role.CANDIDATE);
+        String adminToken = jwtService.generateAccessToken(admin);
+        String candToken = jwtService.generateAccessToken(cand);
+
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant start = now.minusSeconds(60);
+        Instant end = now.plusSeconds(1800);
+        Instant futureRelease = end.plusSeconds(7200);
+
+        // 1. DRAFT rejects release-results with 409
+        AssessmentResponse draft = assessmentService.createAssessment(
+                new CreateAssessmentRequest(
+                        "Manual Release Draft", "Desc", "Rules", 15, start, end,
+                        ResultReleasePolicy.SCHEDULED_AT, futureRelease),
+                admin.getId());
+        mockMvc.perform(post("/assessments/{id}/release-results", draft.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(draft.lockVersion()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
+
+        // 1b. UPCOMING published assessment rejects release-results with 409
+        AssessmentResponse upcomingQuiz = createAndPublishWithPolicy(
+                admin.getId(),
+                "Manual Release Upcoming",
+                15,
+                now.plusSeconds(600),
+                now.plusSeconds(3600),
+                ResultReleasePolicy.SCHEDULED_AT,
+                now.plusSeconds(7200));
+        mockMvc.perform(post("/assessments/{id}/release-results", upcomingQuiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(upcomingQuiz.lockVersion()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
+
+        // Publish scheduled assessment
+        AssessmentResponse publishedLive = createAndPublishWithPolicy(
+                admin.getId(),
+                "Manual Release Quiz",
+                15,
+                start,
+                end,
+                ResultReleasePolicy.SCHEDULED_AT,
+                futureRelease);
+        invitationService.inviteCandidates(publishedLive.id(), List.of(cand.getEmail()), admin.getId());
+
+        // Candidate cannot call release-results -> 403
+        mockMvc.perform(post("/assessments/{id}/release-results", publishedLive.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(publishedLive.lockVersion()))))
+                .andExpect(status().isForbidden());
+
+        // 2. LIVE assessment rejects release-results with 409
+        mockMvc.perform(post("/assessments/{id}/release-results", publishedLive.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(publishedLive.lockVersion()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
+
+        // Candidate starts and submits attempt while LIVE
+        MvcResult startRes = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(publishedLive.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse sess = objectMapper.readValue(
+                startRes.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        mockMvc.perform(post("/attempts/{id}/submit", sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SubmitAttemptRequest(sess.sessionId()))))
+                .andExpect(status().isOk());
+
+        // Move window to ENDED (results_release_at still in future)
+        jdbcTemplate.update(
+                "UPDATE assessments SET starts_at = NOW() - INTERVAL '2 hours', ends_at = NOW() - INTERVAL '10 minutes' WHERE id = ?",
+                publishedLive.id());
+
+        // 3. Stale lockVersion -> 409 OPTIMISTIC_LOCK_CONFLICT
+        mockMvc.perform(post("/assessments/{id}/release-results", publishedLive.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(publishedLive.lockVersion() + 99))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OPTIMISTIC_LOCK_CONFLICT"));
+
+        // 4. Valid release-results on ENDED assessment -> 200 and unlocks candidate review
+        MvcResult releaseRes = mockMvc.perform(post("/assessments/{id}/release-results", publishedLive.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(publishedLive.lockVersion()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsReleasedAt").isNotEmpty())
+                .andReturn();
+        long afterReleaseVersion = objectMapper.readTree(releaseRes.getResponse().getContentAsString())
+                .get("lockVersion").asLong();
+
+        // Candidate now sees resultsReleased=true and can fetch /review
+        mockMvc.perform(get("/attempts/{id}", sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsReleased").value(true));
+        mockMvc.perform(get("/attempts/{id}/review", sess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxScore").value(2.00));
+
+        // 5. Repeating release-results on already-released assessment -> 409
+        mockMvc.perform(post("/assessments/{id}/release-results", publishedLive.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(afterReleaseVersion))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSESSMENT_INVALID_STATE"));
+
+        // 6. Zero-attempt ENDED assessment: release-results on ARCHIVED works, and Unpublish on PUBLISHED clears resultsReleasedAt
+        AssessmentResponse zeroAttemptQuiz = createAndPublishWithPolicy(
+                admin.getId(),
+                "Zero Attempt Release Quiz",
+                15,
+                start,
+                end,
+                ResultReleasePolicy.SCHEDULED_AT,
+                futureRelease);
+        jdbcTemplate.update(
+                "UPDATE assessments SET starts_at = NOW() - INTERVAL '2 hours', ends_at = NOW() - INTERVAL '10 minutes' WHERE id = ?",
+                zeroAttemptQuiz.id());
+
+        MvcResult zeroReleaseRes = mockMvc.perform(post("/assessments/{id}/release-results", zeroAttemptQuiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(zeroAttemptQuiz.lockVersion()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsReleasedAt").isNotEmpty())
+                .andReturn();
+        long zeroVersion = objectMapper.readTree(zeroReleaseRes.getResponse().getContentAsString())
+                .get("lockVersion").asLong();
+
+        mockMvc.perform(post("/assessments/{id}/unpublish", zeroAttemptQuiz.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(zeroVersion))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.resultsReleasedAt").isEmpty());
+
+        // Also verify ARCHIVED ended assessment can be manually released
+        AssessmentResponse archivedReleaseQuiz = createAndPublishWithPolicy(
+                admin.getId(),
+                "Archived Release Quiz",
+                15,
+                start,
+                end,
+                ResultReleasePolicy.SCHEDULED_AT,
+                futureRelease);
+        AssessmentResponse archived = assessmentService.archiveAssessment(
+                archivedReleaseQuiz.id(), new AssessmentActionRequest(archivedReleaseQuiz.lockVersion()));
+        jdbcTemplate.update(
+                "UPDATE assessments SET starts_at = NOW() - INTERVAL '2 hours', ends_at = NOW() - INTERVAL '10 minutes' WHERE id = ?",
+                archived.id());
+        mockMvc.perform(post("/assessments/{id}/release-results", archived.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AssessmentActionRequest(archived.lockVersion()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ARCHIVED"))
+                .andExpect(jsonPath("$.resultsReleasedAt").isNotEmpty());
+    }
+
+    @Test
+    void attemptStatusReportsNonLeakingAnsweredCountAndCandidateListReportsReleaseFlags() throws Exception {
+        User admin = createUser("api-summary-admin@example.com", Role.ADMIN);
+        User cand = createUser("api-summary-cand@example.com", Role.CANDIDATE);
+        String candToken = jwtService.generateAccessToken(cand);
+
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant start = now.minusSeconds(60);
+        Instant end = now.plusSeconds(3600);
+
+        // Two-question AFTER_WINDOW_ENDS quiz
+        Topic topic = new Topic();
+        topic.setName("Summary Topic");
+        topic.setSlug(UUID.randomUUID().toString());
+        UUID topicId = topicRepository.saveAndFlush(topic).getId();
+        UUID mcq1 = savePublishedMcq(topicId, "Q1 prompt");
+        UUID mcq2 = savePublishedMcq(topicId, "Q2 prompt");
+
+        AssessmentResponse pendingDraft = assessmentService.createAssessment(
+                new CreateAssessmentRequest(
+                        "Pending Summary Quiz", "Desc", "Rules", 30, start, end,
+                        ResultReleasePolicy.AFTER_WINDOW_ENDS, null),
+                admin.getId());
+        AssessmentResponse pendingWithQ = assessmentService.replaceQuestions(
+                pendingDraft.id(),
+                new ReplaceAssessmentQuestionsRequest(
+                        pendingDraft.lockVersion(),
+                        List.of(
+                                new AssessmentQuestionItemRequest(mcq1, BigDecimal.ONE, BigDecimal.ZERO),
+                                new AssessmentQuestionItemRequest(mcq2, BigDecimal.ONE, BigDecimal.ZERO))));
+        AssessmentResponse pendingQuiz = assessmentService.publishAssessment(
+                pendingWithQ.id(), new AssessmentActionRequest(pendingWithQ.lockVersion()));
+
+        // One-question IMMEDIATELY_ON_SUBMIT quiz
+        AssessmentResponse immediateQuiz = createAndPublishWithPolicy(
+                admin.getId(),
+                "Immediate Summary Quiz",
+                15,
+                start,
+                end,
+                ResultReleasePolicy.IMMEDIATELY_ON_SUBMIT,
+                null);
+
+        invitationService.inviteCandidates(pendingQuiz.id(), List.of(cand.getEmail()), admin.getId());
+        invitationService.inviteCandidates(immediateQuiz.id(), List.of(cand.getEmail()), admin.getId());
+
+        // Start pendingQuiz: answer Q1, answer Q2, then clear Q2 -> answeredCount should be 1 out of 2
+        MvcResult pendingStart = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(pendingQuiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse pendingSess = objectMapper.readValue(
+                pendingStart.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        UUID pQ1 = pendingSess.paper().questions().get(0).questionSnapshotId();
+        UUID pQ1Opt = pendingSess.paper().questions().get(0).options().getFirst().optionSnapshotId();
+        UUID pQ2 = pendingSess.paper().questions().get(1).questionSnapshotId();
+        UUID pQ2Opt = pendingSess.paper().questions().get(1).options().getFirst().optionSnapshotId();
+
+        mockMvc.perform(put("/attempts/{id}/answers/{q}", pendingSess.attemptId(), pQ1)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveAnswerRequest(
+                                pendingSess.sessionId(), 1L, QuestionType.MCQ,
+                                objectMapper.readTree("{\"selectedOptionIds\":[\"" + pQ1Opt + "\"]}")))))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/attempts/{id}/answers/{q}", pendingSess.attemptId(), pQ2)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveAnswerRequest(
+                                pendingSess.sessionId(), 2L, QuestionType.MCQ,
+                                objectMapper.readTree("{\"selectedOptionIds\":[\"" + pQ2Opt + "\"]}")))))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/attempts/{id}/answers/{q}", pendingSess.attemptId(), pQ2)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveAnswerRequest(
+                                pendingSess.sessionId(), 3L, QuestionType.MCQ,
+                                objectMapper.readTree("{\"selectedOptionIds\":[]}")))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/attempts/{id}/submit", pendingSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SubmitAttemptRequest(pendingSess.sessionId()))))
+                .andExpect(status().isOk());
+
+        // Check /attempts/{id} -> answeredCount=1, questionCount=2, no pre-release leaks
+        MvcResult pendingStatusRes = mockMvc.perform(get("/attempts/{id}", pendingSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answeredCount").value(1))
+                .andExpect(jsonPath("$.questionCount").value(2))
+                .andExpect(jsonPath("$.resultReleasePolicy").value("AFTER_WINDOW_ENDS"))
+                .andExpect(jsonPath("$.resultsReleased").value(false))
+                .andReturn();
+        assertNoPreReleaseSecrets(pendingStatusRes.getResponse().getContentAsString());
+
+        // Start & submit immediateQuiz
+        MvcResult immStart = mockMvc.perform(post("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StartAttemptRequest(immediateQuiz.id()))))
+                .andExpect(status().isOk())
+                .andReturn();
+        AttemptSessionResponse immSess = objectMapper.readValue(
+                immStart.getResponse().getContentAsString(), AttemptSessionResponse.class);
+        mockMvc.perform(post("/attempts/{id}/submit", immSess.attemptId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SubmitAttemptRequest(immSess.sessionId()))))
+                .andExpect(status().isOk());
+
+        // /attempts list exposes resultsReleased=false for pendingQuiz and resultsReleased=true for immediateQuiz
+        MvcResult listRes = mockMvc.perform(get("/attempts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andReturn();
+        var items = objectMapper.readTree(listRes.getResponse().getContentAsString()).get("items");
+        for (var item : items) {
+            UUID aid = UUID.fromString(item.get("assessmentId").asString());
+            if (aid.equals(pendingQuiz.id())) {
+                assertThat(item.get("resultsReleased").asBoolean()).isFalse();
+                assertThat(item.get("resultReleaseAt").asString()).isEqualTo(end.toString());
+            } else {
+                assertThat(aid).isEqualTo(immediateQuiz.id());
+                assertThat(item.get("resultsReleased").asBoolean()).isTrue();
+                assertThat(item.get("resultReleaseAt").isNull()).isFalse();
+            }
+        }
+    }
+
+    private UUID savePublishedMcq(UUID topicId, String prompt) {
+        Mcq mcq = new Mcq();
+        mcq.setTopicId(topicId);
+        mcq.setPromptMarkdown(prompt);
+        mcq.setExplanationMarkdown("SECRET_EXPLANATION");
+        mcq.setDifficulty(McqDifficulty.EASY);
+        mcq.setSelectionMode(McqSelectionMode.SINGLE);
+        mcq.setStatus(McqStatus.PUBLISHED);
+        McqOption o1 = new McqOption();
+        o1.setOptionOrder(0);
+        o1.setLabelMarkdown("True");
+        o1.setCorrect(true);
+        McqOption o2 = new McqOption();
+        o2.setOptionOrder(1);
+        o2.setLabelMarkdown("False");
+        o2.setCorrect(false);
+        mcq.replaceOptions(List.of(o1, o2));
+        return mcqRepository.saveAndFlush(mcq).getId();
+    }
+
     private static void assertNoPreReleaseSecrets(String rawJson) {
         assertThat(rawJson)
                 .doesNotContain("\"score\"")
@@ -527,6 +1027,24 @@ class AttemptAndAdminApiIntegrationTest extends AbstractIntegrationTest {
 
     private AssessmentResponse createAndPublish(
             UUID adminId, String title, int durationMinutes, Instant startsAt, Instant endsAt) {
+        return createAndPublishWithPolicy(
+                adminId,
+                title,
+                durationMinutes,
+                startsAt,
+                endsAt,
+                ResultReleasePolicy.AFTER_WINDOW_ENDS,
+                null);
+    }
+
+    private AssessmentResponse createAndPublishWithPolicy(
+            UUID adminId,
+            String title,
+            int durationMinutes,
+            Instant startsAt,
+            Instant endsAt,
+            ResultReleasePolicy policy,
+            Instant resultsReleaseAt) {
         Topic topic = new Topic();
         topic.setName(title + " Topic");
         topic.setSlug(UUID.randomUUID().toString());
@@ -551,7 +1069,8 @@ class AttemptAndAdminApiIntegrationTest extends AbstractIntegrationTest {
         UUID mcqId = mcqRepository.saveAndFlush(mcq).getId();
 
         AssessmentResponse draft = assessmentService.createAssessment(
-                new CreateAssessmentRequest(title, "Desc", "Rules", durationMinutes, startsAt, endsAt),
+                new CreateAssessmentRequest(
+                        title, "Desc", "Rules", durationMinutes, startsAt, endsAt, policy, resultsReleaseAt),
                 adminId);
         AssessmentResponse withQ = assessmentService.replaceQuestions(
                 draft.id(),
