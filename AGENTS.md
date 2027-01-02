@@ -12,3 +12,17 @@
 - **Service responsibilities**: Services keep business rules, validation, and `@Transactional` boundaries; they pass filter/query objects to repositories and receive domain/projection results.
 - **Projections & N+1 prevention**: Fetch only the columns needed for list/summary views (projections) and avoid N+1 queries.
 - **Tests**: Add integration tests for every custom repository query method.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub (`bharathandukuri/stackup`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at repo root). See `docs/agents/domain.md`.
