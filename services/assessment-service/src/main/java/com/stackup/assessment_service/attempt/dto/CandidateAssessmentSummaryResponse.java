@@ -17,5 +17,7 @@ public record CandidateAssessmentSummaryResponse(
         UUID attemptId,
         String attemptStatus,
         boolean canStart,
-        boolean canResume) {
+        boolean canResume,
+        Instant resultReleaseAt,
+        boolean resultsReleased) {
 }

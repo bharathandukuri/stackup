@@ -16,12 +16,18 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import type { DraftAssessmentQuestionItem } from "@/features/assessments/components/assessment-questions-editor"
-import { evaluatePublishReadiness } from "@/features/assessments/utils/assessment-schedule"
+import type { ResultReleasePolicy } from "@/features/assessments/types/assessment"
+import {
+  evaluatePublishReadiness,
+  summarizeQuestionPrompt,
+} from "@/features/assessments/utils/assessment-schedule"
 
 export interface AssessmentPublishChecklistProps {
   startsAt: string | null
   endsAt: string | null
   durationMinutes: number
+  resultReleasePolicy?: ResultReleasePolicy
+  resultsReleaseAt?: string | null
   questions: readonly DraftAssessmentQuestionItem[]
   hasUnsavedChanges: boolean
   isDraftPersisted: boolean
@@ -29,27 +35,12 @@ export interface AssessmentPublishChecklistProps {
   onRequestPublish: () => void
 }
 
-function summarizePrompt(markdown: string): string {
-  const plain = markdown
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " [Image] ")
-    .replace(/<img\b[^>]*>/gi, " [Image] ")
-    .replace(/```[\s\S]*?```/g, " [Code] ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/[*_~>]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-  if (!plain) {
-    return "Question"
-  }
-  return plain.length > 56 ? `${plain.slice(0, 56)}…` : plain
-}
-
 export function AssessmentPublishChecklist({
   startsAt,
   endsAt,
   durationMinutes,
+  resultReleasePolicy,
+  resultsReleaseAt,
   questions,
   hasUnsavedChanges,
   isDraftPersisted,
@@ -61,7 +52,7 @@ export function AssessmentPublishChecklist({
       order: index + 1,
       mcqId: q.mcqId,
       status: q.sourceMcqStatus,
-      summary: summarizePrompt(q.promptMarkdown),
+      summary: summarizeQuestionPrompt(q.promptMarkdown, 56),
     }))
     .filter((item) => item.status !== "PUBLISHED")
 
@@ -71,6 +62,8 @@ export function AssessmentPublishChecklist({
     durationMinutes,
     questionCount: questions.length,
     hasUnpublishedQuestions: nonPublishedItems.length > 0,
+    resultReleasePolicy,
+    resultsReleaseAt,
   })
 
   const checklistItems = [
@@ -121,6 +114,17 @@ export function AssessmentPublishChecklist({
         ? "All selected MCQs are published"
         : `${nonPublishedItems.length} question${nonPublishedItems.length === 1 ? " is" : "s are"} not published`,
     },
+    ...(resultReleasePolicy === "SCHEDULED_AT"
+      ? [
+          {
+            id: "release-schedule",
+            ok: readiness.hasValidReleaseSchedule,
+            label: readiness.hasValidReleaseSchedule
+              ? "Result release time is valid"
+              : "Result release time must be at or after end time",
+          },
+        ]
+      : []),
   ]
 
   const publishDisabled = !isDraftPersisted || hasUnsavedChanges || isBusy
@@ -144,8 +148,7 @@ export function AssessmentPublishChecklist({
             </Badge>
           </div>
           <CardDescription>
-            Publishing freezes metadata, schedule, marks, and an immutable
-            snapshot of every question, option, and image.
+            Required checks before publishing.
           </CardDescription>
         </div>
 

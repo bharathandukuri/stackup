@@ -44,7 +44,7 @@ interface BoundPickerProps {
   onChange: (nextIso: string | null) => void
 }
 
-function BoundDateTimePicker({
+export function BoundDateTimePicker({
   id,
   label,
   defaultTime,
@@ -177,7 +177,7 @@ export function AssessmentScheduleFields({
     if (!startsAt || !endsAt) {
       return {
         tone: "muted" as const,
-        text: "Schedule dates are optional in draft, but both start and end times are required before publishing.",
+        text: "Optional in draft; start and end times required to publish.",
       }
     }
     const startMs = Date.parse(startsAt)

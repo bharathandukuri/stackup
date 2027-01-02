@@ -5,6 +5,7 @@ import com.stackup.assessment_service.assessment.model.AssessmentOptionSnapshot;
 import com.stackup.assessment_service.assessment.model.AssessmentQuestionSnapshot;
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.model.AssessmentWindowState;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.assessment.repository.AssessmentQuestionSnapshotRepository;
 import com.stackup.assessment_service.assessment.repository.AssessmentRepository;
 import com.stackup.assessment_service.attempt.dto.AdminAttemptDetailResponse;
@@ -116,6 +117,17 @@ public class CandidateAttemptReadService {
                     boolean stopped = attemptLookup.isStopped(row.assessmentId());
                     Attempt activeAttempt = activeAttemptsByAssessment.get(row.assessmentId());
                     AttemptStateFlags flags = computeAttemptStateFlags(activeAttempt, windowState, stopped, now);
+                    ReleaseResolution release = activeAttempt != null
+                            ? resolveAttemptRelease(
+                                    row.resultReleasePolicy(),
+                                    row.endsAt(),
+                                    row.stoppedAt(),
+                                    row.resultsReleaseAt(),
+                                    row.resultsReleasedAt(),
+                                    activeAttempt.getStatus(),
+                                    activeAttempt.getFinalizedAt(),
+                                    now)
+                            : new ReleaseResolution(null, false);
                     return new CandidateAssessmentSummaryResponse(
                             row.assessmentId(),
                             row.title(),
@@ -128,7 +140,9 @@ public class CandidateAttemptReadService {
                             flags.attemptId(),
                             flags.attemptStatus(),
                             flags.canStart(),
-                            flags.canResume());
+                            flags.canResume(),
+                            release.resultReleaseAt(),
+                            release.resultsReleased());
                 })
                 .toList();
 
@@ -212,10 +226,17 @@ public class CandidateAttemptReadService {
         Assessment assessment = assessmentRepository.findById(attempt.getAssessmentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
         Instant now = clock.instant();
-        Instant resultReleaseAt = assessment.getStoppedAt() != null
-                ? assessment.getStoppedAt()
-                : assessment.getEndsAt();
-        boolean resultsReleased = resultReleaseAt != null && !now.isBefore(resultReleaseAt);
+        ReleaseResolution release = resolveAttemptRelease(
+                assessment.getResultReleasePolicy(),
+                assessment.getEndsAt(),
+                assessment.getStoppedAt(),
+                assessment.getResultsReleaseAt(),
+                assessment.getResultsReleasedAt(),
+                attempt.getStatus(),
+                attempt.getFinalizedAt(),
+                now);
+        int answeredCount = attemptAnswerRepository.countAnsweredByAttemptId(attempt.getId());
+        int questionCount = snapshotRepository.countByAssessmentId(assessment.getId());
 
         return new AttemptStatusResponse(
                 attempt.getId(),
@@ -228,8 +249,11 @@ public class CandidateAttemptReadService {
                 now,
                 attempt.getSubmittedAt(),
                 attempt.getFinalizedAt(),
-                resultReleaseAt,
-                resultsReleased);
+                assessment.getResultReleasePolicy(),
+                release.resultReleaseAt(),
+                release.resultsReleased(),
+                answeredCount,
+                questionCount);
     }
 
     @Transactional(readOnly = true)
@@ -258,14 +282,20 @@ public class CandidateAttemptReadService {
 
         Assessment assessment = assessmentRepository.findById(attempt.getAssessmentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment not found"));
-        Instant resultReleaseAt = assessment.getStoppedAt() != null
-                ? assessment.getStoppedAt()
-                : assessment.getEndsAt();
         Instant now = clock.instant();
-        if (resultReleaseAt == null || now.isBefore(resultReleaseAt)) {
+        ReleaseResolution release = resolveAttemptRelease(
+                assessment.getResultReleasePolicy(),
+                assessment.getEndsAt(),
+                assessment.getStoppedAt(),
+                assessment.getResultsReleaseAt(),
+                assessment.getResultsReleasedAt(),
+                attempt.getStatus(),
+                attempt.getFinalizedAt(),
+                now);
+        if (!release.resultsReleased()) {
             throw new ConflictException(
                     ErrorCode.ASSESSMENT_NOT_LIVE,
-                    "Results are not available until the assessment ends");
+                    "Results are not available until released");
         }
 
         List<ReviewQuestionItem> questions = buildReviewQuestionItems(assessment.getId(), attempt.getId());
@@ -279,7 +309,7 @@ public class CandidateAttemptReadService {
                 attempt.getDeadlineAt(),
                 attempt.getSubmittedAt(),
                 attempt.getFinalizedAt(),
-                resultReleaseAt,
+                release.resultReleaseAt(),
                 attempt.getScore(),
                 attempt.getMaxScore(),
                 questions);
@@ -364,6 +394,42 @@ public class CandidateAttemptReadService {
                             marksAwarded);
                 })
                 .toList();
+    }
+
+    static ReleaseResolution resolveAttemptRelease(
+            ResultReleasePolicy policy,
+            Instant endsAt,
+            Instant stoppedAt,
+            Instant resultsReleaseAt,
+            Instant resultsReleasedAt,
+            AttemptStatus attemptStatus,
+            Instant attemptFinalizedAt,
+            Instant now) {
+        if (attemptStatus == null
+                || attemptStatus == AttemptStatus.IN_PROGRESS
+                || attemptStatus == AttemptStatus.TERMINATED
+                || attemptStatus == AttemptStatus.RESET) {
+            return new ReleaseResolution(null, false);
+        }
+
+        Instant effectiveReleaseAt;
+        if (stoppedAt != null) {
+            effectiveReleaseAt = stoppedAt;
+        } else if (resultsReleasedAt != null) {
+            effectiveReleaseAt = resultsReleasedAt;
+        } else {
+            ResultReleasePolicy effectivePolicy = policy != null ? policy : ResultReleasePolicy.AFTER_WINDOW_ENDS;
+            effectiveReleaseAt = switch (effectivePolicy) {
+                case IMMEDIATELY_ON_SUBMIT -> attemptFinalizedAt;
+                case SCHEDULED_AT -> resultsReleaseAt;
+                case AFTER_WINDOW_ENDS -> endsAt;
+            };
+        }
+        boolean released = effectiveReleaseAt != null && !now.isBefore(effectiveReleaseAt);
+        return new ReleaseResolution(effectiveReleaseAt, released);
+    }
+
+    record ReleaseResolution(Instant resultReleaseAt, boolean resultsReleased) {
     }
 
     private User loadVerifiedNonAdminUser(UUID userId) {

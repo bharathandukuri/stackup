@@ -28,6 +28,8 @@ public interface AttemptAnswerRepositoryCustom {
 
     int batchUpdateGradingResults(List<AnswerGradingUpdate> updates, Instant now);
 
+    int countAnsweredByAttemptId(UUID attemptId);
+
     enum UpsertAnswerOutcome {
         APPLIED,
         QUESTION_NOT_IN_ASSESSMENT,

@@ -1,6 +1,7 @@
 package com.stackup.assessment_service.attempt.repository;
 
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.attempt.model.InvitationDeliveryStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -87,7 +88,11 @@ public interface AssessmentInvitationRepositoryCustom {
             int durationMinutes,
             Instant startsAt,
             Instant endsAt,
-            Instant invitedAt) {
+            Instant invitedAt,
+            ResultReleasePolicy resultReleasePolicy,
+            Instant resultsReleaseAt,
+            Instant resultsReleasedAt,
+            Instant stoppedAt) {
     }
 
     record CandidatePreflightRow(

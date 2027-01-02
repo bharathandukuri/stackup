@@ -1,5 +1,6 @@
 package com.stackup.assessment_service.assessment.dto;
 
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -19,5 +20,17 @@ public record CreateAssessmentRequest(
         @Min(value = 1, message = "Duration must be at least 1 minute")
         Integer durationMinutes,
         Instant startsAt,
-        Instant endsAt) {
+        Instant endsAt,
+        ResultReleasePolicy resultReleasePolicy,
+        Instant resultsReleaseAt) {
+
+    public CreateAssessmentRequest(
+            String title,
+            String description,
+            String instructionsMarkdown,
+            Integer durationMinutes,
+            Instant startsAt,
+            Instant endsAt) {
+        this(title, description, instructionsMarkdown, durationMinutes, startsAt, endsAt, null, null);
+    }
 }

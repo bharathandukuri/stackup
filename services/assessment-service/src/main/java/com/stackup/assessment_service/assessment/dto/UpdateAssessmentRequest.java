@@ -1,5 +1,6 @@
 package com.stackup.assessment_service.assessment.dto;
 
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,6 +21,19 @@ public record UpdateAssessmentRequest(
         Integer durationMinutes,
         Instant startsAt,
         Instant endsAt,
+        ResultReleasePolicy resultReleasePolicy,
+        Instant resultsReleaseAt,
         @NotNull(message = "Lock version is required")
         Long lockVersion) {
+
+    public UpdateAssessmentRequest(
+            String title,
+            String description,
+            String instructionsMarkdown,
+            Integer durationMinutes,
+            Instant startsAt,
+            Instant endsAt,
+            Long lockVersion) {
+        this(title, description, instructionsMarkdown, durationMinutes, startsAt, endsAt, null, null, lockVersion);
+    }
 }

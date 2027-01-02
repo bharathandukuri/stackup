@@ -235,8 +235,7 @@ export function AssessmentAttemptsPanel({
           <div>
             <CardTitle className="text-lg">Monitoring &amp; Results</CardTitle>
             <CardDescription>
-              Track invited candidates, inspect answers, stop the assessment, or
-              export results.
+              Monitor attempts, inspect answers, and export CSV results.
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">

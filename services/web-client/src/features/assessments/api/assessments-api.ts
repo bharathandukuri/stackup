@@ -54,6 +54,11 @@ export async function createAssessmentApi(
     durationMinutes: input.durationMinutes,
     startsAt: input.startsAt ?? null,
     endsAt: input.endsAt ?? null,
+    resultReleasePolicy: input.resultReleasePolicy ?? "AFTER_WINDOW_ENDS",
+    resultsReleaseAt:
+      input.resultReleasePolicy === "SCHEDULED_AT"
+        ? (input.resultsReleaseAt ?? null)
+        : null,
   })
   return data
 }
@@ -71,6 +76,11 @@ export async function updateAssessmentApi(
       durationMinutes: input.durationMinutes,
       startsAt: input.startsAt ?? null,
       endsAt: input.endsAt ?? null,
+      resultReleasePolicy: input.resultReleasePolicy ?? "AFTER_WINDOW_ENDS",
+      resultsReleaseAt:
+        input.resultReleasePolicy === "SCHEDULED_AT"
+          ? (input.resultsReleaseAt ?? null)
+          : null,
       lockVersion: input.lockVersion,
     },
   )
@@ -116,6 +126,17 @@ export async function archiveAssessmentApi(
 ): Promise<AssessmentDetail> {
   const { data } = await apiClient.post<AssessmentDetail>(
     `/assessments/${assessmentId}/archive`,
+    input,
+  )
+  return data
+}
+
+export async function releaseResultsNowApi(
+  assessmentId: string,
+  input: AssessmentActionInput,
+): Promise<AssessmentDetail> {
+  const { data } = await apiClient.post<AssessmentDetail>(
+    `/assessments/${assessmentId}/release-results`,
     input,
   )
   return data

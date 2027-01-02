@@ -1,3 +1,8 @@
+import type {
+  AssessmentDetail,
+  ResultReleasePolicy,
+} from "@/features/assessments/types/assessment"
+
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME_RE = /^(\d{2}):(\d{2})$/
 
@@ -196,10 +201,79 @@ export interface PublishReadinessReport {
   startsBeforeEnds: boolean
   endsAtInFuture: boolean
   windowCoversDuration: boolean
+  hasValidReleaseSchedule: boolean
   hasQuestions: boolean
   hasNoUnpublishedQuestions: boolean
   windowMinutes: number | null
   canPublish: boolean
+}
+
+export function formatResultReleasePolicyLabel(
+  policy: ResultReleasePolicy | undefined,
+): string {
+  switch (policy) {
+    case "IMMEDIATELY_ON_SUBMIT":
+      return "Immediately on Submit"
+    case "SCHEDULED_AT":
+      return "Custom Date & Time"
+    case "AFTER_WINDOW_ENDS":
+    default:
+      return "After Assessment Closes"
+  }
+}
+
+export function canReleaseResultsNow(
+  assessment: Pick<
+    AssessmentDetail,
+    | "status"
+    | "windowState"
+    | "stoppedAt"
+    | "resultsReleasedAt"
+    | "resultReleasePolicy"
+    | "resultsReleaseAt"
+  >,
+  nowMs: number = Date.now(),
+): boolean {
+  if (assessment.status !== "PUBLISHED" && assessment.status !== "ARCHIVED") {
+    return false
+  }
+  if (assessment.windowState !== "ENDED") {
+    return false
+  }
+  if (assessment.stoppedAt || assessment.resultsReleasedAt) {
+    return false
+  }
+  if (assessment.resultReleasePolicy !== "SCHEDULED_AT") {
+    return false
+  }
+  if (!assessment.resultsReleaseAt) {
+    return false
+  }
+  const releaseMs = Date.parse(assessment.resultsReleaseAt)
+  return Number.isFinite(releaseMs) && releaseMs > nowMs
+}
+
+export function summarizeQuestionPrompt(
+  markdown: string,
+  maxLength?: number,
+): string {
+  const plain = markdown
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " [Image] ")
+    .replace(/<img\b[^>]*>/gi, " [Image] ")
+    .replace(/```[\s\S]*?```/g, " [Code] ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[*_~>]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (!plain) {
+    return "Question"
+  }
+  if (maxLength && plain.length > maxLength) {
+    return `${plain.slice(0, maxLength)}…`
+  }
+  return plain
 }
 
 export function evaluatePublishReadiness(
@@ -209,6 +283,8 @@ export function evaluatePublishReadiness(
     durationMinutes: number
     questionCount: number
     hasUnpublishedQuestions: boolean
+    resultReleasePolicy?: ResultReleasePolicy
+    resultsReleaseAt?: string | null
   },
   now: Date = new Date(),
 ): PublishReadinessReport {
@@ -225,6 +301,14 @@ export function evaluatePublishReadiness(
     windowMinutes !== null &&
     params.durationMinutes >= 1 &&
     windowMinutes >= params.durationMinutes
+  const hasValidReleaseSchedule =
+    params.resultReleasePolicy !== "SCHEDULED_AT" ||
+    Boolean(
+      params.resultsReleaseAt &&
+        Number.isFinite(Date.parse(params.resultsReleaseAt)) &&
+        (!Number.isFinite(endMs) ||
+          Date.parse(params.resultsReleaseAt) >= endMs),
+    )
   const hasQuestions = params.questionCount > 0
   const hasNoUnpublishedQuestions = !params.hasUnpublishedQuestions
 
@@ -233,6 +317,7 @@ export function evaluatePublishReadiness(
     startsBeforeEnds,
     endsAtInFuture,
     windowCoversDuration,
+    hasValidReleaseSchedule,
     hasQuestions,
     hasNoUnpublishedQuestions,
     windowMinutes,
@@ -241,6 +326,7 @@ export function evaluatePublishReadiness(
       startsBeforeEnds &&
       endsAtInFuture &&
       windowCoversDuration &&
+      hasValidReleaseSchedule &&
       hasQuestions &&
       hasNoUnpublishedQuestions,
   }

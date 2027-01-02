@@ -1,4 +1,7 @@
-import type { AssessmentWindowState } from "@/features/assessments/types/assessment"
+import type {
+  AssessmentWindowState,
+  ResultReleasePolicy,
+} from "@/features/assessments/types/assessment"
 import type { McqDifficulty, McqSelectionMode } from "@/features/mcqs/types/mcq"
 
 export type AttemptStatus =
@@ -98,8 +101,11 @@ export interface AttemptStatusResponse {
   serverTime: string
   submittedAt: string | null
   finalizedAt: string | null
+  resultReleasePolicy?: ResultReleasePolicy
   resultReleaseAt: string | null
   resultsReleased: boolean
+  answeredCount?: number
+  questionCount?: number
 }
 
 export type AnswerGradingStatus = "PENDING" | "GRADED" | "UNGRADED"
@@ -155,6 +161,8 @@ export interface CandidateAssessmentSummary {
   attemptStatus: AttemptStatus | null
   canStart: boolean
   canResume: boolean
+  resultReleaseAt?: string | null
+  resultsReleased?: boolean
 }
 
 export interface CandidateAssessmentPage {

@@ -18,6 +18,7 @@ import com.stackup.assessment_service.assessment.model.AssessmentQuestionMediaRe
 import com.stackup.assessment_service.assessment.model.AssessmentQuestionSnapshot;
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.model.AssessmentWindowState;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.assessment.repository.AssessmentDraftQuestionRow;
 import com.stackup.assessment_service.assessment.repository.AssessmentFilter;
 import com.stackup.assessment_service.assessment.repository.AssessmentQuestionMediaRefRepository;
@@ -157,6 +158,9 @@ public class AssessmentService {
                         row.endsAt(),
                         row.publishedAt(),
                         row.archivedAt(),
+                        row.resultReleasePolicy(),
+                        row.resultsReleaseAt(),
+                        row.resultsReleasedAt(),
                         row.questionCount(),
                         row.totalMarks(),
                         row.lockVersion(),
@@ -183,6 +187,8 @@ public class AssessmentService {
     public AssessmentResponse createAssessment(CreateAssessmentRequest request, UUID actorUserId) {
         return executeInTxWithDeadlockRetry(() -> {
             validateDraftSchedule(request.startsAt(), request.endsAt(), request.durationMinutes());
+            ResultReleasePolicy releasePolicy = resolvePolicy(request.resultReleasePolicy());
+            validateReleasePolicy(releasePolicy, request.resultsReleaseAt(), request.endsAt());
 
             Assessment assessment = new Assessment();
             assessment.setTitle(request.title().trim());
@@ -191,6 +197,8 @@ public class AssessmentService {
             assessment.setDurationMinutes(request.durationMinutes());
             assessment.setStartsAt(request.startsAt());
             assessment.setEndsAt(request.endsAt());
+            assessment.setResultReleasePolicy(releasePolicy);
+            assessment.setResultsReleaseAt(request.resultsReleaseAt());
             assessment.setStatus(AssessmentStatus.DRAFT);
             assessment.setCreatedBy(actorUserId);
 
@@ -209,6 +217,8 @@ public class AssessmentService {
             }
             verifyLockVersion(assessment, request.lockVersion());
             validateDraftSchedule(request.startsAt(), request.endsAt(), request.durationMinutes());
+            ResultReleasePolicy releasePolicy = resolvePolicy(request.resultReleasePolicy());
+            validateReleasePolicy(releasePolicy, request.resultsReleaseAt(), request.endsAt());
 
             assessment.setTitle(request.title().trim());
             assessment.setDescription(trimToNull(request.description()));
@@ -216,6 +226,8 @@ public class AssessmentService {
             assessment.setDurationMinutes(request.durationMinutes());
             assessment.setStartsAt(request.startsAt());
             assessment.setEndsAt(request.endsAt());
+            assessment.setResultReleasePolicy(releasePolicy);
+            assessment.setResultsReleaseAt(request.resultsReleaseAt());
 
             Assessment saved = assessmentRepository.saveAndFlush(assessment);
             return buildDetailResponse(saved, saved.getLockVersion());
@@ -291,6 +303,10 @@ public class AssessmentService {
 
             Instant now = Instant.now();
             validatePublishSchedule(assessment.getStartsAt(), assessment.getEndsAt(), assessment.getDurationMinutes(), now);
+            validateReleasePolicy(
+                    assessment.getResultReleasePolicy(),
+                    assessment.getResultsReleaseAt(),
+                    assessment.getEndsAt());
 
             List<AssessmentQuestion> draftQuestions =
                     assessmentQuestionRepository.findAllByAssessmentIdOrderByQuestionOrderAsc(id);
@@ -416,6 +432,7 @@ public class AssessmentService {
             Instant now = Instant.now();
             assessment.setStatus(AssessmentStatus.DRAFT);
             assessment.setPublishedAt(null);
+            assessment.setResultsReleasedAt(null);
             Assessment saved = assessmentRepository.saveAndFlush(assessment);
 
             outboxRepository.skipPendingByAssessmentId(id, "Assessment unpublished before send", now);
@@ -449,6 +466,50 @@ public class AssessmentService {
 
             assessment.setStatus(AssessmentStatus.ARCHIVED);
             assessment.setArchivedAt(Instant.now());
+            Assessment saved = assessmentRepository.saveAndFlush(assessment);
+            return buildDetailResponse(saved, saved.getLockVersion());
+        });
+    }
+
+    public AssessmentResponse releaseResultsNow(UUID id, AssessmentActionRequest request) {
+        return executeInTxWithDeadlockRetry(() -> {
+            Assessment assessment = findByIdForUpdateOrThrow(id);
+            if (assessment.getStatus() != AssessmentStatus.PUBLISHED
+                    && assessment.getStatus() != AssessmentStatus.ARCHIVED) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_INVALID_STATE,
+                        "Only published or archived assessments can release results");
+            }
+            verifyLockVersion(assessment, request.lockVersion());
+            if (assessment.getStoppedAt() == null && stopMarkerRepository.existsById(id)) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_STOPPED,
+                        "Assessment stop is in progress; retry after stop completes");
+            }
+
+            Instant now = Instant.now();
+            AssessmentWindowState windowState = AssessmentWindowState.compute(
+                    assessment.getStartsAt(),
+                    assessment.getEndsAt(),
+                    now);
+            if (windowState != AssessmentWindowState.ENDED) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_INVALID_STATE,
+                        "Results can only be released manually after the assessment window has ended");
+            }
+
+            boolean alreadyReleased = assessment.getStoppedAt() != null
+                    || assessment.getResultsReleasedAt() != null
+                    || assessment.getResultReleasePolicy() != ResultReleasePolicy.SCHEDULED_AT
+                    || assessment.getResultsReleaseAt() == null
+                    || !now.isBefore(assessment.getResultsReleaseAt());
+            if (alreadyReleased) {
+                throw new ConflictException(
+                        ErrorCode.ASSESSMENT_INVALID_STATE,
+                        "Results are already released for this assessment");
+            }
+
+            assessment.setResultsReleasedAt(now);
             Assessment saved = assessmentRepository.saveAndFlush(assessment);
             return buildDetailResponse(saved, saved.getLockVersion());
         });
@@ -547,6 +608,9 @@ public class AssessmentService {
                 assessment.getPublishedAt(),
                 assessment.getArchivedAt(),
                 assessment.getStoppedAt(),
+                assessment.getResultReleasePolicy(),
+                assessment.getResultsReleaseAt(),
+                assessment.getResultsReleasedAt(),
                 resolvedLockVersion,
                 hasUnpublished,
                 activeInvitationCount,
@@ -601,6 +665,29 @@ public class AssessmentService {
             throw new IllegalArgumentException("End time must be in the future");
         }
         validateDraftSchedule(startsAt, endsAt, durationMinutes);
+    }
+
+    private static ResultReleasePolicy resolvePolicy(ResultReleasePolicy policy) {
+        return policy != null ? policy : ResultReleasePolicy.AFTER_WINDOW_ENDS;
+    }
+
+    private static void validateReleasePolicy(
+            ResultReleasePolicy policy,
+            Instant resultsReleaseAt,
+            Instant endsAt) {
+        if (policy == ResultReleasePolicy.SCHEDULED_AT) {
+            if (resultsReleaseAt == null) {
+                throw new IllegalArgumentException(
+                        "Result release timestamp is required when policy is SCHEDULED_AT");
+            }
+            if (endsAt != null && resultsReleaseAt.isBefore(endsAt)) {
+                throw new IllegalArgumentException(
+                        "Result release timestamp must not be earlier than assessment end time");
+            }
+        } else if (resultsReleaseAt != null) {
+            throw new IllegalArgumentException(
+                    "Custom result release timestamp is only allowed when policy is SCHEDULED_AT");
+        }
     }
 
     private static List<DraftQuestionCommand> validateAndNormalizeQuestions(

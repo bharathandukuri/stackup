@@ -1,5 +1,6 @@
 package com.stackup.assessment_service.attempt.dto;
 
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 import com.stackup.assessment_service.attempt.model.AttemptStatus;
 
 import java.time.Instant;
@@ -16,7 +17,10 @@ public record AttemptStatusResponse(
         Instant serverTime,
         Instant submittedAt,
         Instant finalizedAt,
+        ResultReleasePolicy resultReleasePolicy,
         Instant resultReleaseAt,
-        boolean resultsReleased
+        boolean resultsReleased,
+        int answeredCount,
+        int questionCount
 ) {
 }

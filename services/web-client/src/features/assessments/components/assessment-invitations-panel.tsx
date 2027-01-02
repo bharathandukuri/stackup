@@ -393,8 +393,8 @@ export function AssessmentInvitationsPanel({
             </div>
             <CardDescription>
               {isPublished
-                ? "Invite candidates by email, monitor outbox delivery, resend unsent links, or revoke access before an attempt starts."
-                : "Archived invitation audit log. Invitations, resends, and revocations are disabled."}
+                ? "Manage invitations, email delivery, and access."
+                : "Archived invitation log (read-only)."}
             </CardDescription>
           </div>
 

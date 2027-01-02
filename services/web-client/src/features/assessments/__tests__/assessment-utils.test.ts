@@ -134,6 +134,8 @@ describe("assessmentFormSchema", () => {
       durationMinutes: 30,
       startsAt: null,
       endsAt: null,
+      resultReleasePolicy: "AFTER_WINDOW_ENDS",
+      resultsReleaseAt: null,
     })
     expect(draftOk.success).toBe(true)
 
@@ -144,7 +146,33 @@ describe("assessmentFormSchema", () => {
       durationMinutes: 60,
       startsAt: "2026-06-01T10:00:00.000Z",
       endsAt: "2026-06-01T10:30:00.000Z",
+      resultReleasePolicy: "AFTER_WINDOW_ENDS",
+      resultsReleaseAt: null,
     })
     expect(tooShort.success).toBe(false)
+
+    const scheduledTooEarly = assessmentFormSchema.safeParse({
+      title: "DSA Week 1",
+      description: "",
+      instructionsMarkdown: "",
+      durationMinutes: 30,
+      startsAt: "2026-06-01T10:00:00.000Z",
+      endsAt: "2026-06-01T11:00:00.000Z",
+      resultReleasePolicy: "SCHEDULED_AT",
+      resultsReleaseAt: "2026-06-01T10:45:00.000Z",
+    })
+    expect(scheduledTooEarly.success).toBe(false)
+
+    const scheduledOk = assessmentFormSchema.safeParse({
+      title: "DSA Week 1",
+      description: "",
+      instructionsMarkdown: "",
+      durationMinutes: 30,
+      startsAt: "2026-06-01T10:00:00.000Z",
+      endsAt: "2026-06-01T11:00:00.000Z",
+      resultReleasePolicy: "SCHEDULED_AT",
+      resultsReleaseAt: "2026-06-01T12:00:00.000Z",
+    })
+    expect(scheduledOk.success).toBe(true)
   })
 })

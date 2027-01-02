@@ -16,6 +16,8 @@ public interface AssessmentQuestionSnapshotRepository extends JpaRepository<Asse
 
     boolean existsBySourceMcqIdIn(Collection<UUID> sourceMcqIds);
 
+    int countByAssessmentId(UUID assessmentId);
+
     @Query("""
             select count(s) > 0
             from AssessmentQuestionSnapshot s

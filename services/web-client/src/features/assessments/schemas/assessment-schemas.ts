@@ -57,6 +57,12 @@ export const assessmentFormSchema = z
       .min(1, "Duration must be at least 1 minute"),
     startsAt: z.string().nullable(),
     endsAt: z.string().nullable(),
+    resultReleasePolicy: z.enum([
+      "AFTER_WINDOW_ENDS",
+      "IMMEDIATELY_ON_SUBMIT",
+      "SCHEDULED_AT",
+    ]),
+    resultsReleaseAt: z.string().nullable(),
   })
   .superRefine((value, ctx) => {
     if (value.startsAt && value.endsAt) {
@@ -85,6 +91,36 @@ export const assessmentFormSchema = z
           path: ["endsAt"],
           message: `Window (${windowMinutes} min) must be at least as long as duration (${value.durationMinutes} min)`,
         })
+      }
+    }
+
+    if (value.resultReleasePolicy === "SCHEDULED_AT") {
+      if (!value.resultsReleaseAt) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["resultsReleaseAt"],
+          message: "Result release time is required for custom date & time",
+        })
+        return
+      }
+      const releaseMs = Date.parse(value.resultsReleaseAt)
+      if (!Number.isFinite(releaseMs)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["resultsReleaseAt"],
+          message: "Please provide a valid result release timestamp",
+        })
+        return
+      }
+      if (value.endsAt) {
+        const endMs = Date.parse(value.endsAt)
+        if (Number.isFinite(endMs) && releaseMs < endMs) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["resultsReleaseAt"],
+            message: "Result release time must not be earlier than end time",
+          })
+        }
       }
     }
   })

@@ -2,6 +2,7 @@ package com.stackup.assessment_service.assessment.dto;
 
 import com.stackup.assessment_service.assessment.model.AssessmentStatus;
 import com.stackup.assessment_service.assessment.model.AssessmentWindowState;
+import com.stackup.assessment_service.assessment.model.ResultReleasePolicy;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -17,6 +18,9 @@ public record AssessmentSummaryResponse(
         Instant endsAt,
         Instant publishedAt,
         Instant archivedAt,
+        ResultReleasePolicy resultReleasePolicy,
+        Instant resultsReleaseAt,
+        Instant resultsReleasedAt,
         int questionCount,
         BigDecimal totalMarks,
         long lockVersion,

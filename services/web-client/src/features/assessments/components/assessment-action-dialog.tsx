@@ -3,6 +3,7 @@ import {
   AlertCircleIcon,
   AlertTriangleIcon,
   ArchiveIcon,
+  EyeIcon,
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react"
@@ -32,6 +33,10 @@ export type PendingAssessmentAction =
     }
   | {
       type: "archive"
+      assessment: AssessmentSummary
+    }
+  | {
+      type: "release-results"
       assessment: AssessmentSummary
     }
 
@@ -86,6 +91,14 @@ export function AssessmentActionDialog({
           pendingLabel: "Archiving...",
           isDestructive: true,
         }
+      case "release-results":
+        return {
+          title: "Release results now?",
+          description: `Immediately unlocks scores, correct answers, and explanations for "${action.assessment.title}".`,
+          confirmLabel: "Release results",
+          pendingLabel: "Releasing...",
+          isDestructive: false,
+        }
     }
   }, [action])
 
@@ -104,6 +117,8 @@ export function AssessmentActionDialog({
               <ArchiveIcon />
             ) : action?.type === "unpublish" ? (
               <RotateCcwIcon />
+            ) : action?.type === "release-results" ? (
+              <EyeIcon />
             ) : (
               <Trash2Icon />
             )}

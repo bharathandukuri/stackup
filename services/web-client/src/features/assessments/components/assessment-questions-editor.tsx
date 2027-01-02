@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input"
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer"
 import { AssessmentMcqPickerDialog } from "@/features/assessments/components/assessment-mcq-picker-dialog"
 import { assessmentQuestionItemSchema } from "@/features/assessments/schemas/assessment-schemas"
+import { summarizeQuestionPrompt } from "@/features/assessments/utils/assessment-schedule"
 import type {
   McqDifficulty,
   McqSelectionMode,
@@ -47,20 +48,6 @@ export interface AssessmentQuestionsEditorProps {
   showValidationErrors: boolean
   disabled?: boolean
   onChange: (nextItems: DraftAssessmentQuestionItem[]) => void
-}
-
-function summarizePrompt(markdown: string): string {
-  const plain = markdown
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " [Image] ")
-    .replace(/<img\b[^>]*>/gi, " [Image] ")
-    .replace(/```[\s\S]*?```/g, " [Code] ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/[*_~>]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-  return plain || "Question"
 }
 
 export function formatMarksTotal(items: readonly DraftAssessmentQuestionItem[]): string {
@@ -204,8 +191,7 @@ export function AssessmentQuestionsEditor({
             )}
           </div>
           <CardDescription>
-            Add published MCQs, set marks and negative marks, and order questions
-            using Up/Down controls.
+            Select published MCQs, set marks, and order questions.
           </CardDescription>
         </div>
 
@@ -298,7 +284,7 @@ export function AssessmentQuestionsEditor({
                       </div>
 
                       <p className="text-sm font-medium text-foreground">
-                        {summarizePrompt(item.promptMarkdown)}
+                        {summarizeQuestionPrompt(item.promptMarkdown)}
                       </p>
                     </div>
 
