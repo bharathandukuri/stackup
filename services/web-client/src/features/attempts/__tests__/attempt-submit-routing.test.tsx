@@ -103,7 +103,7 @@ describe("Attempt workspace to review route resolution", () => {
       await screen.findByText(/Results pending/i),
     ).toBeTruthy()
     expect(
-      screen.getByText(/available after the assessment closes/i),
+      screen.getByText(/Results will be released after the assessment closes/i),
     ).toBeTruthy()
     expect(mockResumeAttemptApi).not.toHaveBeenCalled()
   })
@@ -184,7 +184,7 @@ describe("Attempt workspace to review route resolution", () => {
       await screen.findByText(/Results pending/i),
     ).toBeTruthy()
     expect(
-      screen.getByText(/available after the assessment closes/i),
+      screen.getByText(/Results will be released after the assessment closes/i),
     ).toBeTruthy()
   })
 })
