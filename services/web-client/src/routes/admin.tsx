@@ -8,7 +8,6 @@ import {
 import {
   ChevronsUpDownIcon,
   ClipboardListIcon,
-  KeyRoundIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
   LogOutIcon,
@@ -141,7 +140,7 @@ function AdminRouteLayout() {
   return <AdminShell />
 }
 
-function AdminShell() {
+export function AdminShell() {
   const navigate = useNavigate()
   const { theme, setTheme } = useTheme()
   const { user, isLoggingOut, logout } = useAuth()
@@ -283,13 +282,6 @@ function AdminShell() {
                         {user?.role}
                       </Badge>
                     </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => void navigate({ to: "/change-password" })}
-                    >
-                      <KeyRoundIcon />
-                      Change Password
-                    </DropdownMenuItem>
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

@@ -7,6 +7,7 @@ import {
   ArrowRightIcon,
   CheckCircle2Icon,
   ClockIcon,
+  LayoutGridIcon,
   Loader2Icon,
   RefreshCwIcon,
   SendIcon,
@@ -33,7 +34,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  QuestionPaletteSidebar,
+  type QuestionPaletteColumns,
+  type QuestionPaletteLayout,
+} from "@/features/attempts/components/question-palette-sidebar"
 import {
   AttemptProvider,
   useAttemptContext,
@@ -55,6 +67,16 @@ export const Route = createFileRoute("/attempts/$attemptId")({
     requireAuthBeforeLoad(context.queryClient, location),
   component: AttemptWorkspaceRoute,
 })
+
+const ATTEMPT_PALETTE_CONFIG: {
+  layout: QuestionPaletteLayout
+  columns: QuestionPaletteColumns
+  showStats: boolean
+} = {
+  layout: "grid",
+  columns: 4,
+  showStats: true,
+}
 
 function formatCountdown(ms: number | null): string {
   if (ms === null) {
@@ -87,6 +109,7 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
   const { q } = Route.useSearch()
   const navigate = useNavigate()
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false)
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false)
   const {
     session,
     isLoading,
@@ -120,13 +143,19 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
 
   if (isLoading) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-5xl space-y-6 px-4 py-8">
-        <Skeleton className="h-14 w-full rounded-2xl" />
-        <div className="grid gap-6 lg:grid-cols-[1fr_260px]">
-          <Skeleton className="h-96 w-full rounded-2xl" />
-          <Skeleton className="h-64 w-full rounded-2xl" />
+      <div className="flex h-screen flex-col bg-background">
+        <div className="border-b border-border/70 px-4 py-3 sm:px-6">
+          <Skeleton className="h-8 w-full rounded-xl" />
         </div>
-      </main>
+        <div className="flex min-h-0 flex-1">
+          <div className="hidden w-64 shrink-0 border-r border-border/70 p-4 lg:block">
+            <Skeleton className="h-full w-full rounded-2xl" />
+          </div>
+          <main className="flex-1 p-6">
+            <Skeleton className="mx-auto h-96 max-w-3xl rounded-2xl" />
+          </main>
+        </div>
+      </div>
     )
   }
 
@@ -224,12 +253,17 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
   )
   const activeQuestion = questions[currentIndex]
 
-  const answeredCount = questions.filter((question) =>
-    isQuestionAnswered(
+  const paletteItems = questions.map((question, idx) => ({
+    id: question.questionSnapshotId,
+    number: idx + 1,
+    marks: question.marks,
+    answered: isQuestionAnswered(
       question.questionType,
       answersByQuestion[question.questionSnapshotId],
     ),
-  ).length
+  }))
+
+  const answeredCount = paletteItems.filter((item) => item.answered).length
   const unansweredCount = Math.max(0, totalQuestions - answeredCount)
 
   const timerUrgency =
@@ -244,6 +278,7 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
             : "normal"
 
   const goToQuestion = (questionNumber: number) => {
+    setMobilePaletteOpen(false)
     void navigate({
       to: "/attempts/$attemptId",
       params: { attemptId },
@@ -257,14 +292,38 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
     : null
   const QuestionComponent = registryEntry?.Component
 
+  const paletteSidebar = (
+    <QuestionPaletteSidebar
+      items={paletteItems}
+      currentIndex={currentIndex}
+      onSelectQuestion={goToQuestion}
+      {...ATTEMPT_PALETTE_CONFIG}
+    />
+  )
+
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <BrandMark layout="horizontal" showTagline={false} size="sm" />
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      {/* Full-width distraction-free header */}
+      <header className="z-20 shrink-0 border-b border-border/70 bg-background/95 backdrop-blur">
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5 rounded-xl lg:hidden"
+              onClick={() => setMobilePaletteOpen(true)}
+            >
+              <LayoutGridIcon className="size-3.5" />
+              <span className="tabular-nums">
+                Questions ({answeredCount}/{totalQuestions})
+              </span>
+            </Button>
+            <div className="hidden sm:block">
+              <BrandMark layout="horizontal" showTagline={false} size="sm" />
+            </div>
             <div className="hidden h-5 w-px bg-border sm:block" />
-            <h1 className="max-w-xs truncate text-sm font-semibold sm:max-w-md sm:text-base">
+            <h1 className="truncate text-sm font-semibold sm:text-base">
               {session.title}
             </h1>
           </div>
@@ -342,152 +401,142 @@ export function AttemptWorkspaceContent({ attemptId }: { attemptId: string }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-        {timerUrgency === "zero" ? (
-          <Alert className="rounded-2xl border-destructive/50 bg-destructive/10 text-destructive">
-            <Loader2Icon className="animate-spin" />
-            <AlertTitle>Time is up</AlertTitle>
-            <AlertDescription>
-              Your answers are locked and your saved work is being submitted
-              automatically.
-            </AlertDescription>
-          </Alert>
-        ) : timerUrgency === "critical" ? (
-          <Alert variant="destructive" className="rounded-2xl">
-            <AlertTriangleIcon />
-            <AlertTitle>Less than 1 minute remaining</AlertTitle>
-            <AlertDescription>
-              Your attempt will lock and submit automatically when the timer
-              reaches 00:00.
-            </AlertDescription>
-          </Alert>
-        ) : timerUrgency === "warning" ? (
-          <Alert className="rounded-2xl border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200">
-            <AlertTriangleIcon />
-            <AlertTitle>Less than 5 minutes remaining</AlertTitle>
-            <AlertDescription>
-              Review your unanswered questions and submit before time runs out.
-            </AlertDescription>
-          </Alert>
-        ) : null}
+      {/* Slim full-width alert strip below top bar */}
+      {(timerUrgency !== "normal" ||
+        (saveStatus === "error" && Boolean(saveErrorMessage))) && (
+        <div className="shrink-0 space-y-2 border-b border-border/70 bg-muted/30 px-4 py-2 sm:px-6">
+          {timerUrgency === "zero" ? (
+            <Alert className="rounded-xl border-destructive/50 bg-destructive/10 py-2 text-destructive">
+              <Loader2Icon className="animate-spin" />
+              <AlertTitle>Time is up</AlertTitle>
+              <AlertDescription>
+                Your answers are locked and your saved work is being submitted
+                automatically.
+              </AlertDescription>
+            </Alert>
+          ) : timerUrgency === "critical" ? (
+            <Alert variant="destructive" className="rounded-xl py-2">
+              <AlertTriangleIcon />
+              <AlertTitle>Less than 1 minute remaining</AlertTitle>
+              <AlertDescription>
+                Your attempt will lock and submit automatically when the timer
+                reaches 00:00.
+              </AlertDescription>
+            </Alert>
+          ) : timerUrgency === "warning" ? (
+            <Alert className="rounded-xl border-amber-500/50 bg-amber-500/10 py-2 text-amber-800 dark:text-amber-200">
+              <AlertTriangleIcon />
+              <AlertTitle>Less than 5 minutes remaining</AlertTitle>
+              <AlertDescription>
+                Review your unanswered questions and submit before time runs
+                out.
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
-        {saveStatus === "error" && saveErrorMessage && (
-          <Alert variant="destructive" className="rounded-2xl">
-            <AlertCircleIcon />
-            <AlertTitle>
-              Answer not saved
-              {failedQuestions.length > 0
-                ? ` (${failedQuestions.map((fq) => `Question ${fq.questionOrder + 1}`).join(", ")})`
-                : ""}
-            </AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-              <span>{saveErrorMessage}</span>
+          {saveStatus === "error" && saveErrorMessage && (
+            <Alert variant="destructive" className="rounded-xl py-2">
+              <AlertCircleIcon />
+              <AlertTitle>
+                Answer not saved
+                {failedQuestions.length > 0
+                  ? ` (${failedQuestions.map((fq) => `Question ${fq.questionOrder + 1}`).join(", ")})`
+                  : ""}
+              </AlertTitle>
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>{saveErrorMessage}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-lg"
+                  onClick={() => void retryFailedSaves()}
+                >
+                  Retry save
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+        </div>
+      )}
+
+      {/* Split workspace: desktop left sidebar + centered scrollable question pane */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside
+          aria-label="Question palette"
+          className="hidden w-66 shrink-0 border-r border-border/70 bg-card/50 lg:flex lg:flex-col"
+        >
+          {paletteSidebar}
+        </aside>
+
+        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-8 sm:py-8">
+            <Card className="rounded-2xl border-border/70 bg-card/90 shadow-none">
+              <CardContent className="pt-6">
+                {activeQuestion && QuestionComponent ? (
+                  <Suspense
+                    fallback={<Skeleton className="h-64 w-full rounded-2xl" />}
+                  >
+                    <QuestionComponent
+                      question={activeQuestion}
+                      value={
+                        answersByQuestion[activeQuestion.questionSnapshotId]
+                      }
+                      disabled={isLocked}
+                      onChange={(nextPayload) =>
+                        updateAnswer(activeQuestion, nextPayload)
+                      }
+                    />
+                  </Suspense>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No questions found in this assessment.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="sticky bottom-0 z-10 border-t border-border/70 bg-background/95 backdrop-blur">
+            <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-4 py-3 sm:px-8">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="rounded-xl"
-                onClick={() => void retryFailedSaves()}
+                className="gap-1.5 rounded-xl"
+                disabled={currentIndex <= 0}
+                onClick={() => goToQuestion(currentIndex)}
               >
-                Retry save
+                <ArrowLeftIcon className="size-3.5" />
+                Previous
               </Button>
-            </AlertDescription>
-          </Alert>
-        )}
+              <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                Question {currentIndex + 1} of {totalQuestions}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5 rounded-xl"
+                disabled={currentIndex >= totalQuestions - 1}
+                onClick={() => goToQuestion(currentIndex + 2)}
+              >
+                Next
+                <ArrowRightIcon className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        </main>
+      </div>
 
-        <div className="grid gap-6 lg:grid-cols-[1fr_270px]">
-          <Card className="rounded-2xl border-border/70 bg-card/85 shadow-none">
-            <CardContent className="space-y-6 pt-6">
-              {activeQuestion && QuestionComponent ? (
-                <Suspense
-                  fallback={<Skeleton className="h-64 w-full rounded-2xl" />}
-                >
-                  <QuestionComponent
-                    question={activeQuestion}
-                    value={answersByQuestion[activeQuestion.questionSnapshotId]}
-                    disabled={isLocked}
-                    onChange={(nextPayload) =>
-                      updateAnswer(activeQuestion, nextPayload)
-                    }
-                  />
-                </Suspense>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No questions found in this assessment.
-                </p>
-              )}
-
-              <div className="flex items-center justify-between border-t border-border/60 pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 rounded-xl"
-                  disabled={currentIndex <= 0}
-                  onClick={() => goToQuestion(currentIndex)}
-                >
-                  <ArrowLeftIcon className="size-3.5" />
-                  Previous
-                </Button>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  Question {currentIndex + 1} of {totalQuestions}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 rounded-xl"
-                  disabled={currentIndex >= totalQuestions - 1}
-                  onClick={() => goToQuestion(currentIndex + 2)}
-                >
-                  Next
-                  <ArrowRightIcon className="size-3.5" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <aside className="space-y-4">
-            <Card className="rounded-2xl border-border/70 bg-card/85 shadow-none">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-semibold">
-                  Questions ({answeredCount}/{totalQuestions})
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Jump directly to any question
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid grid-cols-5 gap-2">
-                {questions.map((question, idx) => {
-                  const isCurrent = idx === currentIndex
-                  const answered = isQuestionAnswered(
-                    question.questionType,
-                    answersByQuestion[question.questionSnapshotId],
-                  )
-                  return (
-                    <button
-                      key={question.questionSnapshotId}
-                      type="button"
-                      onClick={() => goToQuestion(idx + 1)}
-                      aria-current={isCurrent ? "step" : undefined}
-                      className={cn(
-                        "flex h-9 items-center justify-center rounded-xl border text-xs font-semibold tabular-nums transition-colors",
-                        isCurrent
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : answered
-                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                            : "border-border/70 bg-background hover:bg-muted/60",
-                      )}
-                    >
-                      {idx + 1}
-                    </button>
-                  )
-                })}
-              </CardContent>
-            </Card>
-          </aside>
-        </div>
-      </main>
+      <Sheet open={mobilePaletteOpen} onOpenChange={setMobilePaletteOpen}>
+        <SheetContent side="left" className="w-72 p-0 sm:max-w-xs">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Question Palette</SheetTitle>
+          </SheetHeader>
+          {paletteSidebar}
+        </SheetContent>
+      </Sheet>
 
       <AlertDialog open={submitDialogOpen} onOpenChange={setSubmitDialogOpen}>
         <AlertDialogContent>

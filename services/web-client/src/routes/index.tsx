@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useState } from "react"
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { format } from "date-fns"
 import {
@@ -6,18 +5,14 @@ import {
   CheckCircle2Icon,
   ChevronsUpDownIcon,
   ClipboardCheckIcon,
+  ClipboardListIcon,
   ClockIcon,
-  FileCode2Icon,
-  FolderKanbanIcon,
-  ImageIcon,
-  KeyRoundIcon,
   LayersIcon,
+  ListChecksIcon,
   LogOutIcon,
   MoonIcon,
   ShieldCheckIcon,
-  SparklesIcon,
   SunIcon,
-  TrophyIcon,
   UserCheckIcon,
   UsersIcon,
 } from "lucide-react"
@@ -41,8 +36,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ImageInput } from "@/components/ui/image-input"
-import { MarkdownEditor } from "@/components/ui/markdown-editor"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/features/auth/context/auth-context"
 import type { Role } from "@/features/auth/types/auth"
@@ -95,7 +88,7 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
 }
 
-function DashboardPage() {
+export function DashboardPage() {
   const navigate = useNavigate()
   const { theme, setTheme } = useTheme()
   const { user, isLoggingOut, logout, hasRole } = useAuth()
@@ -212,12 +205,6 @@ function DashboardPage() {
                       Manage Users
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem
-                    onClick={() => void navigate({ to: "/change-password" })}
-                  >
-                    <KeyRoundIcon />
-                    Change Password
-                  </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -251,8 +238,8 @@ function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {isAdmin && (
+          {isAdmin && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 className="rounded-xl"
@@ -263,18 +250,8 @@ function DashboardPage() {
                 Manage Users
                 <ArrowRightIcon />
               </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="rounded-xl"
-              nativeButton={false}
-              render={<Link to="/change-password" />}
-            >
-              <KeyRoundIcon />
-              Change Password
-            </Button>
-          </div>
+            </div>
+          )}
         </div>
 
         {isAdmin && (
@@ -425,86 +402,90 @@ function DashboardPage() {
           </section>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-2">
           {isAdmin && (
-            <RoleFeatureCard
-              badge="Active"
-              title="User Management"
-              description="Provision accounts, assign roles, verify emails, and manage bulk access."
-              icon={<UsersIcon className="size-4 text-primary" />}
-              action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="rounded-xl"
-                  nativeButton={false}
-                  render={<Link to="/admin/users" />}
-                >
-                  Open Users
-                  <ArrowRightIcon />
-                </Button>
-              }
-            />
-          )}
-
-          {(isCreator || isAdmin) && (
             <>
               <RoleFeatureCard
-                badge="Planned"
-                title="Question Bank"
-                description="Author coding challenges, test cases, and multiple-choice questions."
-                icon={<FileCode2Icon className="size-4 text-primary" />}
+                title="User Management"
+                description="Provision accounts, assign roles, verify emails, and manage bulk access."
+                icon={<UsersIcon className="size-4 text-primary" />}
+                action={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-xl"
+                    nativeButton={false}
+                    render={<Link to="/admin/users" />}
+                  >
+                    Open Users
+                    <ArrowRightIcon />
+                  </Button>
+                }
               />
               <RoleFeatureCard
-                badge="Planned"
-                title="Assessments & Reviews"
-                description="Assemble timed tests, invite candidates, and evaluate submissions."
-                icon={<FolderKanbanIcon className="size-4 text-primary" />}
+                title="MCQ Bank"
+                description="Organize topics and author multiple-choice questions with rich markdown and media."
+                icon={<ListChecksIcon className="size-4 text-primary" />}
+                action={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-xl"
+                    nativeButton={false}
+                    render={<Link to="/admin/mcqs" />}
+                  >
+                    Open MCQ Bank
+                    <ArrowRightIcon />
+                  </Button>
+                }
+              />
+              <RoleFeatureCard
+                title="Assessments"
+                description="Assemble timed assessments, invite candidates, and monitor active attempts."
+                icon={<ClipboardListIcon className="size-4 text-primary" />}
+                action={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-xl"
+                    nativeButton={false}
+                    render={<Link to="/admin/assessments" />}
+                  >
+                    Open Assessments
+                    <ArrowRightIcon />
+                  </Button>
+                }
               />
             </>
           )}
 
           {!isAdmin && !isCreator && (
-            <>
-              <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardTitle className="flex items-center gap-2 text-base font-medium">
-                      <ClipboardCheckIcon className="size-4 text-primary" />
-                      Assigned Assessments
-                    </CardTitle>
-                    <Badge variant="secondary">Active</Badge>
-                  </div>
-                  <CardDescription>
-                    Launch active technical evaluations and timed MCQ rounds.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="gap-1.5 rounded-xl"
-                    nativeButton={false}
-                    render={<Link to="/attempts" />}
-                  >
-                    View Invited Assessments
-                    <ArrowRightIcon className="size-3.5" />
-                  </Button>
-                </CardContent>
-              </Card>
-              <RoleFeatureCard
-                badge="Planned"
-                title="Practice Challenges"
-                description="Sharpen problem-solving skills with self-paced practice scenarios."
-                icon={<SparklesIcon className="size-4 text-primary" />}
-              />
-              <RoleFeatureCard
-                badge="Planned"
-                title="Completed Results"
-                description="Review scores, test-case breakdowns, and submission history."
-                icon={<TrophyIcon className="size-4 text-primary" />}
-              />
-            </>
+            <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base font-medium">
+                    <ClipboardCheckIcon className="size-4 text-primary" />
+                    Assigned Assessments
+                  </CardTitle>
+                  <Badge variant="secondary">Active</Badge>
+                </div>
+                <CardDescription>
+                  Launch active technical evaluations and timed MCQ rounds.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-1.5 rounded-xl"
+                  nativeButton={false}
+                  render={<Link to="/attempts" />}
+                >
+                  View Invited Assessments
+                  <ArrowRightIcon className="size-3.5" />
+                </Button>
+              </CardContent>
+            </Card>
           )}
 
           <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
@@ -543,148 +524,21 @@ function DashboardPage() {
             </CardContent>
           </Card>
         </div>
-
-        <ImageInputSampleCard />
-
-        <MarkdownEditorSampleCard />
       </main>
     </div>
-  )
-}
-
-function ImageInputSampleCard() {
-  const [imageFile, setImageFile] = useState<File | null>(null)
-
-  const previewUrl = useMemo(
-    () => (imageFile ? URL.createObjectURL(imageFile) : null),
-    [imageFile],
-  )
-
-  useEffect(() => {
-    if (!previewUrl) {
-      return
-    }
-    return () => {
-      URL.revokeObjectURL(previewUrl)
-    }
-  }, [previewUrl])
-
-  return (
-    <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base font-medium">
-            <ImageIcon className="size-4 text-primary" />
-            Image Input Sample
-          </CardTitle>
-          <Badge variant="outline">react-photo-editor</Badge>
-        </div>
-        <CardDescription>
-          Select or drop an image to open the photo editor and save the updated
-          file into the input state.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <ImageInput value={imageFile} onChange={setImageFile} />
-
-        {imageFile && previewUrl && (
-          <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3 sm:flex-row sm:items-center">
-            <img
-              src={previewUrl}
-              alt={imageFile.name}
-              className="h-24 w-36 shrink-0 rounded-xl border border-border/70 bg-background object-contain"
-            />
-            <div className="min-w-0 space-y-1 text-xs">
-              <p className="truncate font-medium text-foreground">
-                {imageFile.name}
-              </p>
-              <p className="text-muted-foreground">
-                Type: <span className="font-mono">{imageFile.type}</span>
-              </p>
-              <p className="text-muted-foreground tabular-nums">
-                Size: {Math.round(imageFile.size / 1024)} KB ({imageFile.size}{" "}
-                bytes)
-              </p>
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-const SAMPLE_MARKDOWN = `## Binary Search Complexity
-
-Given a sorted array of $n$ elements, binary search halves the search space each iteration in $O(\\log n)$ time:
-
-$$
-T(n) = T\\left(\\frac{n}{2}\\right) + O(1) \\implies T(n) = \\Theta(\\log n)
-$$
-
-\`\`\`ts
-function binarySearch(nums: number[], target: number): number {
-  let lo = 0, hi = nums.length - 1
-  while (lo <= hi) {
-    const mid = lo + Math.floor((hi - lo) / 2)
-    if (nums[mid] === target) return mid
-    if (nums[mid] < target) lo = mid + 1
-    else hi = mid - 1
-  }
-  return -1
-}
-\`\`\`
-
-> **Tip:** Compute \`lo + Math.floor((hi - lo) / 2)\` to avoid overflow.
-
-| Case | Time | Space |
-| :--- | :--- | :--- |
-| Best | $O(1)$ | $O(1)$ |
-| Average / Worst | $O(\\log n)$ | $O(1)$ |
-
-- [x] Sorted input required
-- [ ] Unsorted input supported`
-
-function MarkdownEditorSampleCard() {
-  const [markdown, setMarkdown] = useState(SAMPLE_MARKDOWN)
-
-  return (
-    <Card className="rounded-2xl border border-border/80 bg-card/90 shadow-sm ring-0">
-      <CardHeader className="pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base font-medium">
-            <FileCode2Icon className="size-4 text-primary" />
-            Markdown &amp; Math Editor Sample
-          </CardTitle>
-          <Badge variant="outline">typeset · KaTeX · Shiki</Badge>
-        </div>
-        <CardDescription>
-          Switch between Write, Split, and Preview modes with full GFM, KaTeX
-          math, and syntax-highlighted code blocks.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <MarkdownEditor
-          value={markdown}
-          onChange={setMarkdown}
-          editorHeightClassName="h-[380px]"
-        />
-      </CardContent>
-    </Card>
   )
 }
 
 interface RoleFeatureCardProps {
   title: string
   description: string
-  badge: string
   icon: React.ReactNode
-  action?: React.ReactNode
+  action: React.ReactNode
 }
 
 function RoleFeatureCard({
   title,
   description,
-  badge,
   icon,
   action,
 }: RoleFeatureCardProps) {
@@ -695,14 +549,12 @@ function RoleFeatureCard({
           <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/15">
             {icon}
           </span>
-          <Badge variant={badge === "Active" ? "default" : "outline"}>
-            {badge}
-          </Badge>
+          <Badge variant="default">Active</Badge>
         </div>
         <CardTitle className="pt-2 text-base font-medium">{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
-      {action && <CardContent className="pt-0">{action}</CardContent>}
+      <CardContent className="pt-0">{action}</CardContent>
     </Card>
   )
 }

@@ -258,7 +258,18 @@ describe("Candidate Attempts Part 1", () => {
       screen.getByText(/Single and multiple choice questions are graded all-or-nothing/i),
     ).toBeTruthy()
 
-    fireEvent.click(screen.getByRole("button", { name: /Start Assessment/i }))
+    const startButton = screen.getByRole("button", {
+      name: /Start Assessment/i,
+    }) as HTMLButtonElement
+    expect(startButton.disabled).toBe(true)
+
+    const ackCheckbox = screen.getByRole("checkbox", {
+      name: /I have read the instructions and scoring rules/i,
+    })
+    fireEvent.click(ackCheckbox)
+    expect(startButton.disabled).toBe(false)
+
+    fireEvent.click(startButton)
 
     await waitFor(() => {
       expect(mockStartAttemptApi).toHaveBeenCalledWith("assess-1")
@@ -268,6 +279,37 @@ describe("Candidate Attempts Part 1", () => {
         search: { q: 1 },
       })
     })
+  })
+
+  it("allows immediate Resume Assessment on preflight without checking an instructions checkbox", async () => {
+    mockGetAttemptPreflightApi.mockResolvedValue({
+      assessmentId: "assess-1",
+      title: "Aptitude Assessment",
+      description: "Test description",
+      instructionsMarkdown: "Read carefully",
+      durationMinutes: 30,
+      startsAt: "2026-12-30T08:00:00Z",
+      endsAt: "2026-12-31T18:00:00Z",
+      windowState: "LIVE",
+      questionCount: 2,
+      totalMarks: 5,
+      attemptId: "att-active",
+      attemptStatus: "IN_PROGRESS",
+      canStart: false,
+      canResume: true,
+    })
+
+    renderWithQuery(<CandidatePreflightPage />)
+
+    const resumeButton = await screen.findByRole("button", {
+      name: /Resume Assessment/i,
+    })
+    expect(resumeButton.getAttribute("href")).toBe("/attempts/att-active")
+    expect(
+      screen.queryByRole("checkbox", {
+        name: /I have read the instructions and scoring rules/i,
+      }),
+    ).toBeNull()
   })
 
   it("restores saved answers & clientSeq on reload, autosaves increments, and handles ?q= navigation", async () => {
