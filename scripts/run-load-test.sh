@@ -156,6 +156,7 @@ sample_stats() {
 
 echo "=== Building packaged JAR ==="
 ./services/assessment-service/mvnw -f services/assessment-service/pom.xml package -DskipTests -q
+JAR_PATH="$(ls -t services/assessment-service/target/assessment-service-*.jar | head -1)"
 
 echo "=== Run 1: Reset DB & Redis, Seed 500 Candidates, Run Main Load Test ==="
 reset_db_and_redis
