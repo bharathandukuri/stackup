@@ -94,7 +94,7 @@ vi.mock("@/features/assessments/api/assessment-invitations-api", () => ({
 import { CandidateAssessmentsPage } from "@/routes/attempts/index"
 import { CandidatePreflightPage } from "@/routes/attempts/preflight.$assessmentId"
 import { AttemptProvider } from "@/features/attempts/context/attempt-context"
-import { AttemptWorkspaceContent } from "@/routes/attempts/$attemptId"
+import { AttemptWorkspaceContent } from "@/routes/attempts/$attemptId.index"
 
 function makeAxiosError(status: number, code: string, message: string) {
   const headers = new AxiosHeaders()

@@ -61,7 +61,7 @@ const attemptSearchSchema = z.object({
   q: z.coerce.number().int().min(1).optional().catch(1),
 })
 
-export const Route = createFileRoute("/attempts/$attemptId")({
+export const Route = createFileRoute("/attempts/$attemptId/")({
   validateSearch: (search) => attemptSearchSchema.parse(search),
   beforeLoad: ({ context, location }) =>
     requireAuthBeforeLoad(context.queryClient, location),
