@@ -66,7 +66,7 @@ vi.mock("@/features/attempts/api/attempts-api", () => ({
 
 import { QuestionPaletteSidebar } from "@/features/attempts/components/question-palette-sidebar"
 import { AttemptProvider } from "@/features/attempts/context/attempt-context"
-import { AttemptWorkspaceContent } from "@/routes/attempts/$attemptId"
+import { AttemptWorkspaceContent } from "@/routes/attempts/$attemptId.index"
 
 function renderWithQuery(ui: ReactNode) {
   const client = new QueryClient({

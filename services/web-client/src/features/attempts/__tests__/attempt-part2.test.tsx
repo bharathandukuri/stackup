@@ -80,7 +80,7 @@ vi.mock("@/features/attempts/api/attempts-api", () => ({
 }))
 
 import { AttemptProvider } from "@/features/attempts/context/attempt-context"
-import { AttemptWorkspaceContent } from "@/routes/attempts/$attemptId"
+import { AttemptWorkspaceContent } from "@/routes/attempts/$attemptId.index"
 import { AttemptReviewPage } from "@/routes/attempts/$attemptId.review"
 
 function makeAxiosError(status: number, code: string, message: string) {
