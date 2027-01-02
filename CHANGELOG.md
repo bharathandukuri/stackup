@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/bharathandukuri/stackup/compare/v0.9.0...v0.10.0) (2027-01-02)
+
+
+### Features
+
+* **assessments:** add result release policy, post-submit summary, and tabbed admin UI ([#36](https://github.com/bharathandukuri/stackup/issues/36)) ([#53](https://github.com/bharathandukuri/stackup/issues/53)) ([d0b2667](https://github.com/bharathandukuri/stackup/commit/d0b2667424340d3eb29eb489d450774f2b7a279d67618c2627cbb971fca8cb00))
+* **web-client:** redesign attempt workspace and preflight UI and clean up dashboard ([#41](https://github.com/bharathandukuri/stackup/issues/41)) ([8e0db16](https://github.com/bharathandukuri/stackup/commit/8e0db160badb401f7ae9eb68bed072a84d91ff0f0939bb248a8ec46f22dbc013))
+
+
+### Bug Fixes
+
+* **attempts:** convert attempt workspace route to index so review renders on submit ([#52](https://github.com/bharathandukuri/stackup/issues/52)) ([99d68fb](https://github.com/bharathandukuri/stackup/commit/99d68fb8b72e7f89ab849c815c40a2fdfa9017de448d140b5ab499cf664588b0))
+
 ## [0.9.0](https://github.com/bharathandukuri/stackup/compare/v0.8.0...v0.9.0) (2026-12-31)
 
 
